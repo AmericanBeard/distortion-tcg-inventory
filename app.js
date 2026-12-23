@@ -45,7 +45,8 @@ const gotDate = p => p.recvDate || p.date;
 function metrics(a, b) {
   const inR = within(a, b), sold = vals('sales').filter(s => inR(s.date)), c = sold.map(s => R.sales.get(s.id)).filter(Boolean);
   const rev = sum(c, x => x.received), cogs = sum(c, x => x.cogs), sup = sum(vals('supplies').filter(s => inR(s.date)), s => s.amount), dq = sum(c, x => x.dq);
-  return {rev, cogs, sup, net: rev - cogs - sup, units: sum(c, x => x.units), orders: sold.length, nocost: c.filter(x => x.unknown).length,
+  return {rev, cogs, sup, net: rev - cogs - sup, units: sum(c, x => x.units), orders: sold.length, nocost: c.filter(x => x.unknown).length, murky: sum(c.filter(x => x.unknown), x => x.received) > .1 * rev, // too much sold without a cost to call the rest profit
+   
     bought: sum(vals('purchases').filter(p => p.status !== 'cancelled' && inR(p.date)), p => landed(p).total), avg: dq ? sum(c, x => x.days) / dq : null, margin: rev > 0 ? (rev - cogs - sup) / rev : null};
 }
 
@@ -54,9 +55,9 @@ function chg(cur, prev, low) { if (prev == null || cur == null) return ''; if (!
 function renderHero() {
   $$('#periods button').forEach(b => b.setAttribute('aria-pressed', b.dataset.p === period));
   const s = startOf(today(), period), e = addP(s, period, 1), m = metrics(s, e), pm = metrics(addP(s, period, -1), s), owed = Core.creditOwed(V);
-  $('#headline').textContent = money0(m.net) + (m.net < 0 ? ' ' : ' net profit ') + NAMES[period][0];
-  $('#sub').textContent = !m.orders ? 'No sales ' + NAMES[period][0] + ' yet.' : 'You received ' + money(m.rev) + ' from ' + many(m.orders, 'sale') + '. Profit is that minus what the cards and product cost you and ' + money(m.sup) + ' of supplies and fees.';
-  $('#kpis').innerHTML = [['Money received', money0(m.rev), chg(m.rev, pm.rev)], ['Units sold', m.units.toLocaleString('en-US'), chg(m.units, pm.units)], ['Profit margin', m.margin == null ? '—' : (m.margin * 100).toFixed(0) + '%', ''], ['Avg days to sell', m.avg == null ? '—' : Math.round(m.avg), chg(m.avg, pm.avg, true)], ['Spent on inventory', money0(m.bought), ''], ['Store credit owed', owed < 0 ? '—' : money0(owed), owed < 0 ? '<i class="mute">More used than given here</i>' : '']]
+  $('#headline').textContent = m.murky ? money0(m.rev) + ' received ' + NAMES[period][0] : money0(m.net) + (m.net < 0 ? ' ' : ' net profit ') + NAMES[period][0];
+  $('#sub').textContent = !m.orders ? 'No sales ' + NAMES[period][0] + ' yet.' : m.murky ? 'From ' + many(m.orders, 'sale') + '. Too many of the items sold have no cost yet to show your profit.' : 'You received ' + money(m.rev) + ' from ' + many(m.orders, 'sale') + '. Profit is that minus what the cards and product cost you and ' + money(m.sup) + ' of supplies and fees.';
+  $('#kpis').innerHTML = [['Money received', money0(m.rev), chg(m.rev, pm.rev)], ['Units sold', m.units.toLocaleString('en-US'), chg(m.units, pm.units)], ['Profit margin', m.margin == null || m.murky ? '—' : (m.margin * 100).toFixed(0) + '%', ''], ['Avg days to sell', m.avg == null ? '—' : Math.round(m.avg), chg(m.avg, pm.avg, true)], ['Spent on inventory', money0(m.bought), ''], ['Store credit owed', owed < 0 ? '—' : money0(owed), owed < 0 ? '<i class="mute">More used than given here</i>' : '']]
     .map(x => '<div class="kpi"><span class="mute">' + x[0] + '</span><b class="num">' + x[1] + '</b>' + x[2] + '</div>').join('');
   $('#chartcap').textContent = NAMES[period][0]; drawPnl(m); renderMarkets(within(s, e)); renderSellers(s, e);
 }
@@ -64,20 +65,21 @@ function drawPnl(m) {
   const steps = [['Money received', m.rev, 'rev', many(m.orders, 'sale')], ['Cost of what sold', -m.cogs, 'out', 'With freight and duty included'], ['Supplies and fees', -m.sup, 'out', 'Mailers, sleeves, subscriptions']];
   if (!m.orders && !m.sup) { $('#pnl').innerHTML = '<p class="mute pnlempty">No sales or costs ' + NAMES[period][0] + ' yet.</p>'; return; }
   let run = 0; const bars = steps.map(([l, v, c, note]) => { const from = run; run += v; return {l, v, c, note, a: Math.min(from, run), b: Math.max(from, run)}; });
-  bars.push({l: m.net < 0 ? 'Loss' : 'Profit', v: m.net, c: m.net < 0 ? 'loss' : 'win', note: m.rev > 0 ? Math.round(m.net / m.rev * 100) + '% margin' : '', a: Math.min(0, m.net), b: Math.max(0, m.net), total: true});
+  bars.push({l: m.murky ? 'Left before missing costs' : m.net < 0 ? 'Loss' : 'Profit', v: m.net, c: m.net < 0 ? 'loss' : 'win', note: m.murky ? 'Not profit yet' : m.rev > 0 ? Math.round(m.net / m.rev * 100) + '% margin' : '', a: Math.min(0, m.net), b: Math.max(0, m.net), total: true});
   const lo = Math.min(0, ...bars.map(x => x.a)), hi = Math.max(1, ...bars.map(x => x.b)), pc = v => (v - lo) / (hi - lo) * 100;
   $('#pnl').innerHTML = (m.nocost ? '<button type="button" class="pnlwarn" data-goto="nocost">' + many(m.nocost, 'sale has', 'sales have') + ' an item with no cost, so profit may be too high. <u>Add costs</u></button>' : '')
     + bars.map(x => '<div class="pnrow' + (x.total ? ' tot' : '') + '"><span class="pl">' + esc(x.l) + (x.note ? '<small>' + esc(x.note) + '</small>' : '') + '</span><div class="ptrack"><i class="' + x.c + '" style="left:' + pc(x.a) + '%;width:' + Math.max(.6, pc(x.b) - pc(x.a)) + '%"></i></div><b class="num ' + x.c + '">' + money(x.v) + '</b></div>').join('');
 }
-const mcard = m => { const g = m.rev > .004 ? m.p / m.rev * 100 : null; return '<div class="mkt"><span class="mn">' + esc(m.name) + '</span><b class="num ' + (m.p < 0 ? 'neg' : '') + '">' + money0(m.p) + '</b><span class="ml">profit' + (g == null ? '' : ' · ' + Math.round(g) + '% margin') + '</span><div class="bar"><i style="width:' + Math.min(100, Math.max(0, g || 0)) + '%"></i></div><dl><dt>Units</dt><dd class="num">' + m.k + '</dd><dt>Received</dt><dd class="num">' + money0(m.rev) + '</dd></dl></div>'; };
+const murky = m => (m.nc || 0) > .1 * m.rev;
+const mcard = m => { const w = murky(m), g = !w && m.rev > .004 ? m.p / m.rev * 100 : null; return '<div class="mkt"><span class="mn">' + esc(m.name) + '</span><b class="num ' + (m.p < 0 && !w ? 'neg' : '') + '">' + money0(w ? m.rev : m.p) + '</b><span class="ml">' + (w ? 'received, needs costs' : 'profit') + (g == null ? '' : ' · ' + Math.round(g) + '% margin') + '</span><div class="bar"><i style="width:' + Math.min(100, Math.max(0, g || 0)) + '%"></i></div><dl><dt>Units</dt><dd class="num">' + m.k + '</dd><dt>Received</dt><dd class="num">' + money0(m.rev) + '</dd></dl></div>'; };
 function renderMarkets(inR) {
-  const by = new Map(), gm = new Map(), pay = {cash: 0, card: 0, credit: 0, trade: 0}, add = (map, k, c, l) => { const x = map.get(k) || {name: k, k: 0, rev: 0, p: 0}; x.k += n(l.qty); x.rev += c.received; x.p += c.profit; map.set(k, x); };
+  const by = new Map(), gm = new Map(), pay = {cash: 0, card: 0, credit: 0, trade: 0}, add = (map, k, c, l) => { const x = map.get(k) || {name: k, k: 0, rev: 0, p: 0}; x.k += n(l.qty); x.rev += c.received; x.p += c.profit; if (n(l.qty) > 0 && (!V.products[l.pid] || costOf(V.products[l.pid]) == null)) x.nc = (x.nc || 0) + c.received; map.set(k, x); };
   for (const s of vals('sales')) { if (!inR(s.date)) continue; const r = R.sales.get(s.id); if (!r) continue;
     for (const k in pay) pay[k] += n(s.pay?.[k]);
     (s.lines || []).forEach((l, i) => { add(by, s.channel || 'Other', r.lines[i], l); add(gm, V.products[l.pid]?.game || 'Everything else', r.lines[i], l); }); }
-  const top = m => [...m.values()].sort((a, b) => b.p - a.p), ps = [['cash', pay.cash], ['card', pay.card], ['store credit', pay.credit], ['trade', pay.trade]].filter(x => x[1] > .004).map(x => money0(x[1]) + ' ' + x[0]);
-  $('#mktcap').textContent = by.size ? 'Profit here is before supplies.' + (ps.length ? ' Paid with: ' + ps.join(', ') + '.' : '') : 'No sales ' + NAMES[period][0] + ' yet.'; $('#mkts').innerHTML = top(by).map(mcard).join('');
-  $('#gamecap').textContent = gm.size ? 'Profit by game, best first.' : 'No sales ' + NAMES[period][0] + ' yet.'; $('#gamelist').innerHTML = top(gm).map(mcard).join('');
+  const top = m => [...m.values()].sort((a, b) => [...m.values()].some(murky) ? b.rev - a.rev : b.p - a.p), ps = [['cash', pay.cash], ['card', pay.card], ['store credit', pay.credit], ['trade', pay.trade]].filter(x => x[1] > .004).map(x => money0(x[1]) + ' ' + x[0]);
+  $('#mktcap').textContent = by.size ? ([...by.values()].some(murky) ? 'Profit shows once most of what sold has a cost.' : 'Profit here is before supplies.') + (ps.length ? ' Paid with: ' + ps.join(', ') + '.' : '') : 'No sales ' + NAMES[period][0] + ' yet.'; $('#mkts').innerHTML = top(by).map(mcard).join('');
+  $('#gamecap').textContent = gm.size ? ([...gm.values()].some(murky) ? 'By game, most money received first.' : 'Profit by game, best first.') : 'No sales ' + NAMES[period][0] + ' yet.'; $('#gamelist').innerHTML = top(gm).map(mcard).join('');
 }
 // Best and slowest sellers for the chosen period. Slowest: still on the shelf, listed before the period began, fewest sold, most money sitting there.
 let topBy = ls('topby') || 'units';
