@@ -2,7 +2,7 @@
 const test = require('node:test'), A = require('node:assert'); global.Core = require('../core.js'); global.Parse = require('../parse.js'); const {runSync, checkShop} = require('../supabase/sync.src.js');
 const M = a => ({shopMoney: {amount: String(a)}});
 function world() {
-  const shop = {v: {}, orders: [], keys: new Set(), calls: [], failNext: null}, st = {id: 1}, L = {}, R = {products: {}, purchases: {}, sales: {}, adjusts: {}, supplies: {}, settings: {}}; let k = 100, t = 0;
+  const shop = {v: {}, orders: [], keys: new Set(), calls: [], saves: 0, failNext: null}, st = {id: 1}, L = {}, R = {products: {}, purchases: {}, sales: {}, adjusts: {}, supplies: {}, settings: {}}; let k = 100, t = 0;
   const addV = (id, title, sku, price, q, x = {}) => shop.v[id] = {id: 'gid://shopify/ProductVariant/' + id, title: 'Default Title', sku, barcode: null, price: String(price), product: {title, productType: '', vendor: '', tags: x.tags || []}, item: 'gid://shopify/InventoryItem/' + id, q, cost: x.cost};
   const gql = async (q, v) => { const op = q.match(/(?:query|mutation) (\w+)/)[1]; shop.calls.push(op);
     if (op === 'DtShop') return {shop: {name: 'Shop', currencyCode: 'USD', ianaTimezone: 'America/Los_Angeles'}, currentAppInstallation: {accessScopes: [{handle: 'read_orders'}]}, locations: {nodes: [{id: 'L1', name: 'Store', isActive: true}]}};
@@ -13,7 +13,7 @@ function world() {
     if (op === 'DtActivate') { Object.values(shop.v).find(y => y.item === v.item).q = 0; return {inventoryActivate: {userErrors: []}}; }
     if (op === 'DtCost') { Object.values(shop.v).find(y => y.item === v.id).cost = v.input.cost; return {inventoryItemUpdate: {userErrors: []}}; }
     if (op === 'DtCreate') { const id = ++k, i = v.input, x = addV(id, i.title, i.variants[0].sku, i.variants[0].price, null, {tags: i.tags}); x.status = i.status; return {productSet: {product: {id: 'p', variants: {nodes: [{id: x.id, inventoryItem: {id: x.item}}]}}, userErrors: []}}; } };
-  const cp = x => JSON.parse(JSON.stringify(x)), db = {state: async () => ({...st}), setState: async s => Object.assign(st, s), links: async () => cp(Object.values(L)), link: async l => { L[l.product_id] = cp(l); }, load: async () => cp(R), put: async (c, id, d) => { R[c][id] = cp(d); }, remove: async (c, id) => { delete R[c][id]; }};
+  const cp = x => JSON.parse(JSON.stringify(x)), db = {state: async () => ({...st}), setState: async s => Object.assign(st, s), links: async () => cp(Object.values(L)), linkAll: async a => { shop.saves++; if (shop.linkFail) { shop.linkFail = 0; throw new Error('timed out'); } for (const l of a) L[l.product_id] = cp(l); }, load: async () => cp(R), putAll: async a => { shop.saves++; for (const r of a) R[r.col][r.id] = cp(r.doc); }, remove: async (c, id) => { delete R[c][id]; }};
   const now = () => new Date(Date.UTC(2026, 11, 1, 20, t++)); return {shop, R, L, addV, on: id => Core.compute(R).stock.get(id)?.on, run: () => runSync(gql, db, now), check: () => checkShop(gql, now)};
 }
 const order = (id, vid, qty, price, o = {}) => ({id: 'gid://shopify/Order/' + id, name: '#' + id, createdAt: '2026-12-02T03:00:00Z', updatedAt: '2026-12-02T03:00:00Z', processedAt: '2026-12-02T03:00:00Z', sourceName: 'web', displayFinancialStatus: 'PAID', netPaymentSet: M(qty * price * 1.08), currentTotalPriceSet: M(qty * price * 1.08), currentTotalTaxSet: M(qty * price * .08), lineItems: {nodes: [{id: 'li' + id, name: 'x', currentQuantity: qty, variant: {id: 'gid://shopify/ProductVariant/' + vid}, discountedUnitPriceAfterAllDiscountsSet: M(price)}]}, refunds: [], transactions: [{kind: 'SALE', status: 'SUCCESS', gateway: 'shopify_payments', amountSet: M(qty * price * 1.08), fees: [{amount: {amount: '3'}}]}], ...o});
@@ -48,4 +48,9 @@ test('register sales keep how they were paid', async () => { const w = world(); 
 test('the store check only looks', async () => {
   const w = world(); w.addV(1, 'Booster Box', 'A1', 10, 5); w.addV(2, 'Card', 'a1', 3, -2); w.addV(3, 'Case', '', 3, null); w.shop.orders = [order(5, 1, 2, 100)]; const before = JSON.stringify([w.R, w.L, w.shop.v]), r = await w.check();
   A.deepEqual([r.variants, r.units, r.inStock, r.negative, r.notAtLocation, r.noSku, r.repeatedSku, r.orders], [3, 5, 1, 1, 1, 1, 1, 1]); A.equal(JSON.stringify([w.R, w.L, w.shop.v]), before); A.equal(w.shop.calls.every(c => ['DtShop', 'DtLocation', 'DtVariants', 'DtOrders'].includes(c)), true);
+});
+test('a big store imports in a few saves, survives an interruption, and sends nothing to Shopify', async () => {
+  const w = world(); for (let i = 1; i <= 1059; i++) w.addV(i, 'Card ' + i, i % 2 ? 'S' + i : '', 5, i % 50 ? i % 9 : -1); w.shop.linkFail = 1; await A.rejects(w.run()); A.equal(w.shop.saves, 2);
+  w.shop.saves = 0; const g = await w.run(); A.equal(g.linked, 1059); A.ok(w.shop.saves < 6); A.equal(Object.keys(w.R.products).length, 1059); for (let i = 1; i <= 1059; i++) A.equal(w.on('sv-' + i) || 0, w.shop.v[i].q);
+  w.shop.saves = 0; await w.run(); A.equal(w.shop.saves, 0); A.equal(w.shop.calls.some(c => ['DtAdjust', 'DtActivate', 'DtCost', 'DtCreate'].includes(c)), false);
 });
