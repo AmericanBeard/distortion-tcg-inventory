@@ -3,8 +3,8 @@ const test = require('node:test'), A = require('node:assert'); global.Core = req
 const M = a => ({shopMoney: {amount: String(a)}});
 function world() {
   const shop = {v: {}, orders: [], keys: new Set(), calls: [], saves: 0, failNext: null}, st = {id: 1}, L = {}, R = {products: {}, purchases: {}, sales: {}, adjusts: {}, supplies: {}, settings: {}}; let k = 100, t = 0;
-  const addV = (id, title, sku, price, q, x = {}) => shop.v[id] = {id: 'gid://shopify/ProductVariant/' + id, title: 'Default Title', sku, barcode: null, price: String(price), product: {title, productType: '', vendor: '', tags: x.tags || []}, item: 'gid://shopify/InventoryItem/' + id, q, cost: x.cost};
-  const gql = async (q, v) => { const op = q.match(/(?:query|mutation) (\w+)/)[1]; shop.calls.push(op);
+  const addV = (id, title, sku, price, q, x = {}) => shop.v[id] = {id: 'gid://shopify/ProductVariant/' + id, title: 'Default Title', sku, barcode: null, price: String(price), product: {title, productType: '', vendor: '', tags: x.tags || []}, item: 'gid://shopify/InventoryItem/' + id, q, cost: x.cost, createdAt: x.created};
+  const gql = async (q, v) => { const op = q.match(/(?:query|mutation) (\w+)/)[1]; shop.calls.push(op); shop.during?.(op);
     if (op === 'DtShop') return {shop: {name: 'Shop', currencyCode: 'USD', ianaTimezone: 'America/Los_Angeles'}, currentAppInstallation: {accessScopes: [{handle: 'read_orders'}]}, locations: {nodes: [{id: 'L1', name: 'Store', isActive: true}]}};
     if (op === 'DtLocation') return {location: {id: 'L1'}};
     if (op === 'DtVariants') return {productVariants: {pageInfo: {}, nodes: Object.values(shop.v).map(x => ({...x, inventoryItem: {id: x.item, tracked: true, unitCost: x.cost ? {amount: String(x.cost)} : null, inventoryLevel: x.q == null ? null : {quantities: [{name: 'available', quantity: x.q}]}}}))}};
@@ -62,3 +62,10 @@ test('typed costs reach Shopify once, estimates stay here, and a copied cost can
   P.n = {id: 'n', sku: 'N', title: 'New guess', price: 9, cost: 4, costEst: true}; w.R.adjusts.n = {id: 'n', kind: 'opening', pid: 'n', qty: 1, date: '2026-12-02'}; await w.run(); await w.run(); A.equal(Object.values(w.shop.v).find(v => v.sku === 'N').cost, undefined);
 });
 test('many typed costs go over several syncs', async () => { const w = world(); for (let i = 1; i <= 70; i++) w.addV(i, 'C' + i, 'S' + i, 5, 1); await w.run(); for (let i = 1; i <= 70; i++) w.R.products['sv-' + i].cost = 2; A.equal((await w.run()).costs, 60); A.equal((await w.run()).costs, 10); A.equal((await w.run()).costs, 0); });
+test('Shopify dates come in: cards wait since they were listed, sealed product since the import', async () => {
+  const w = world(); w.addV(1, 'Charizard ex 199/165 - Near Mint', 'A1', 300, 1, {created: '2026-05-08T03:00:00Z'}); w.addV(2, 'Japanese Pokemon 151 Booster Box', 'A2', 150, 5, {created: '2026-05-08T03:00:00Z'}); await w.run(); const st = Core.compute(w.R).stock;
+  A.equal(w.R.products['sv-1'].listed, '2026-05-07'); A.equal(st.get('sv-1').oldest, '2026-05-07'); A.equal(st.get('sv-2').oldest, '2026-12-01'); A.deepEqual([w.on('sv-1'), w.on('sv-2')], [1, 5]); w.shop.saves = 0; await w.run(); A.equal(w.shop.saves, 0);
+});
+test('a cost typed while a sync is running is kept', async () => {
+  const w = world(); w.addV(1, 'Box', 'A1', 50, 5); await w.run(); w.shop.v[1].price = '60'; w.shop.during = op => { if (op === 'DtOrders') w.R.products['sv-1'] = {...w.R.products['sv-1'], cost: 33, bin: 'A7'}; }; await w.run(); w.shop.during = null; const p = w.R.products['sv-1']; A.deepEqual([p.price, p.cost, p.bin], [60, 33, 'A7']); await w.run(); A.equal(w.shop.v[1].cost, '33.00');
+});

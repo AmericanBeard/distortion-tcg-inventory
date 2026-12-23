@@ -52,7 +52,9 @@ function compute(d) {
   for (const a of val('adjusts')) {
     if (a.kind === 'break') ev.push({k: 1, date: a.date, at: a.createdAt, a});
     else { const own = a.shopify && a.kind === 'opening' ? P[a.pid]?.cost : null, c = own != null && own !== '' ? own : a.cost; // stock copied from Shopify follows the cost on the item, so a wrong one can be corrected
-      ev.push({k: a.kind === 'opening' ? 0 : 1.5, date: a.date, at: a.createdAt, pid: a.pid, q: n(a.qty), unit: c == null || c === '' ? null : n(c), adj: true}); }
+      // One-of-a-kind cards have waited since they went on Shopify. Sealed product gets restocked, so its listing date says nothing about today's stock.
+      const p = P[a.pid], since = a.shopify && a.kind === 'opening' && (p?.type === 'Single' || p?.type === 'Slab') && p.listed && p.listed < a.date ? p.listed : a.date;
+      ev.push({k: a.kind === 'opening' ? 0 : 1.5, date: since, at: a.createdAt, pid: a.pid, q: n(a.qty), unit: c == null || c === '' ? null : n(c), adj: true}); }
   }
   for (const s of val('sales')) ev.push({k: 2, date: s.date, at: s.createdAt, s});
   const st = new Map(), sales = new Map(), firstCost = new Map();
@@ -362,7 +364,7 @@ const API = '2026-10', TAG = 'dt-inventory';
 const Q = {
 shop: `query DtShop { shop { name currencyCode ianaTimezone } currentAppInstallation { accessScopes { handle } } locations(first: 20) { nodes { id name isActive } } }`,
 location: `query DtLocation { location { id name } }`,
-variants: `query DtVariants($after: String, $loc: ID!) { productVariants(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { id title sku barcode price product { title productType vendor tags status featuredMedia { preview { image { url(transform: {maxWidth: 160}) } } } } inventoryItem { id tracked unitCost { amount } inventoryLevel(locationId: $loc) { quantities(names: ["available"]) { name quantity } } } } } }`,
+variants: `query DtVariants($after: String, $loc: ID!) { productVariants(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { id createdAt title sku barcode price product { title productType vendor tags status featuredMedia { preview { image { url(transform: {maxWidth: 160}) } } } } inventoryItem { id tracked unitCost { amount } inventoryLevel(locationId: $loc) { quantities(names: ["available"]) { name quantity } } } } } }`,
 orders: `query DtOrders($after: String, $q: String!) { orders(first: 25, after: $after, query: $q, sortKey: UPDATED_AT) { pageInfo { hasNextPage endCursor } nodes { id name createdAt updatedAt processedAt test sourceName sourceIdentifier displayFinancialStatus app { name } netPaymentSet { shopMoney { amount } } currentTotalPriceSet { shopMoney { amount } } currentTotalTaxSet { shopMoney { amount } } lineItems(first: 100) { nodes { id name sku currentQuantity isGiftCard variant { id } discountedUnitPriceAfterAllDiscountsSet { shopMoney { amount } } } } refunds(first: 20) { refundLineItems(first: 50) { nodes { quantity restocked lineItem { id } } } } transactions(first: 20) { kind status gateway amountSet { shopMoney { amount } } fees { amount { amount } } } } } }`,
 adjust: `mutation DtAdjust($input: InventoryAdjustQuantitiesInput!, $key: String!) { inventoryAdjustQuantities(input: $input) @idempotent(key: $key) { userErrors { field message } } }`,
 cost: `mutation DtCost($id: ID!, $input: InventoryItemInput!) { inventoryItemUpdate(id: $id, input: $input) { userErrors { field message } } }`,
@@ -444,6 +446,7 @@ async function runSync(gql, db, now = () => new Date()) {
 
   // 4. Stock changes made here. The target is written down before the call and each step has its own key, so a crash
   //    halfway is finished on the next run and never applied twice.
+  const changed = new Map();
   for (let l of [...links.values()]) {
     const s = onShopify.get(l.product_id); if (l.gone || !s) continue; const p = D.products[l.product_id]; if (!p) continue; let q = s.q;
     try {
@@ -453,8 +456,11 @@ async function runSync(gql, db, now = () => new Date()) {
       const c = exact(p); if (c != null && (l.cost == null || Math.abs(c - Core.n(l.cost)) > .004) && log.costs < 60) { oops((await gql(Q.cost, {id: l.inventory_item_id, input: {cost: c.toFixed(2)}})).inventoryItemUpdate.userErrors); await link(l = {...l, cost: c}); log.costs++; }
     } catch (e) { log.problems.push(p.title + ': ' + e.message); }
     // Prices belong to Shopify once an item is linked.
-    const upd = {...p, shop: plain({variant: num(l.variant_id), qty: s.tracked ? q : null, synced: true})}; if (s.v) { upd.price = Core.n(s.v.price) || p.price; upd.img = s.v.product.featuredMedia?.preview?.image?.url || p.img; if (!p.barcode && s.v.barcode) upd.barcode = s.v.barcode; } await put('products', p.id, upd);
+    const upd = {shop: plain({variant: num(l.variant_id), qty: s.tracked ? q : null, synced: true})}; if (s.v) { upd.price = Core.n(s.v.price) || p.price; upd.img = s.v.product.featuredMedia?.preview?.image?.url || p.img; if (!p.barcode && s.v.barcode) upd.barcode = s.v.barcode; if (s.v.createdAt) upd.listed = localDay(s.v.createdAt); }
+    if (canon(plain({...p, ...upd})) !== canon(p)) changed.set(p.id, upd);
   }
+  // Read the items again and change only what Shopify owns, so a cost or location typed during this sync isn't lost.
+  if (changed.size) { const fresh = (await db.load()).products; for (const [id, upd] of changed) if (fresh[id]) await put('products', id, {...fresh[id], ...upd}); }
   await flush(); log.linked = [...links.values()].filter(l => !l.gone).length; return log;
 }
 if (typeof module !== 'undefined') module.exports = {runSync, checkShop, Q, saleFrom, channelOf};
@@ -468,7 +474,7 @@ if (typeof Deno !== 'undefined') {
     return async (query, variables) => { for (let i = 0; ; i++) { const r = await fetch('https://' + shop + '/admin/api/' + API + '/graphql.json', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Shopify-Access-Token': access_token}, body: JSON.stringify({query, variables})}), j = await r.json().catch(() => ({})); const slow = r.status === 429 || j.errors?.[0]?.extensions?.code === 'THROTTLED'; if (slow && i < 6) { await sleep(1500 * (i + 1)); continue; } if (!r.ok || j.errors) throw new Error('Shopify: ' + (j.errors?.[0]?.message || j.errors || r.status)); return j.data; } };
   }
   Deno.serve(async req => {
-    if (req.method === 'OPTIONS') return new Response('ok', {headers: CORS}); if (req.method !== 'POST') return say({error: 'POST only', version: 6}, 405);
+    if (req.method === 'OPTIONS') return new Response('ok', {headers: CORS}); if (req.method !== 'POST') return say({error: 'POST only', version: 7}, 405);
     const {createClient} = await import('npm:@supabase/supabase-js@2'), sb = createClient(env('SUPABASE_URL'), secret(), {auth: {persistSession: false}}), ck = req.headers.get('x-cron-key');
     if (!(ck && (await sb.rpc('cron_ok', {k: ck})).data === true)) { const {data} = await sb.auth.getUser((req.headers.get('authorization') || '').replace(/^Bearer /i, '')), em = data?.user?.email?.toLowerCase(); const m = em && await sb.from('members').select('email').eq('email', em).maybeSingle(); if (!m?.data) return say({error: 'Sign in first'}, 401); }
     if ((await req.json().catch(() => ({})))?.check) { try { return say(await checkShop(await shopify())); } catch (e) { return say({error: String(e.message || e)}, 500); } }

@@ -486,3 +486,4 @@ body.no-costs #costCard{display:none}
 @media(max-width:700px){.cfilt{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.cfilt input{grid-column:1/-1}.crow{grid-template-columns:24px minmax(0,1fr) minmax(0,1fr);gap:8px 12px}.crow .ttl{grid-column:2/-1}.cval{grid-column:2}.ccost{grid-column:3}.cctop{flex-wrap:wrap}}
 #toast button{flex:none}
 @media(max-width:600px){#toast{width:max-content;max-width:calc(100vw - 32px)}}
+.listed{display:block;font-size:13px;white-space:nowrap;margin-top:2px}
