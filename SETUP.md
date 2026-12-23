@@ -49,7 +49,7 @@ Download a backup first. For the first run, use a quiet hour and compare a few i
 1. Sign in to the Shopify Dev Dashboard with the store owner's organization. The app and the store must belong to the same organization.
 2. **Apps > Create app > Start from Dev Dashboard**. Name it "Inventory sync".
 3. On **Versions**, add these scopes, then **Release**:
-   `read_products, write_products, read_inventory, write_inventory, read_orders, read_locations`
+   `read_products, write_products, read_inventory, write_inventory, read_orders, read_all_orders, read_locations`
 4. In the app's **Settings > Access requests**, find **Protected customer data access**, choose **Manage** and request access. Orders need it. Don't request names, addresses, phones or emails: the app doesn't use them.
 5. On the app's page, choose **Install app** and pick the store.
 6. In **Settings**, find the **Client ID** and **Client secret**. You need them next.
@@ -72,7 +72,7 @@ Download a backup first. For the first run, use a quiet hour and compare a few i
 If **Sync now** works but nothing happens by itself, step 4 is the likely cause.
 
 ### What the sync does
-- **First run:** brings in your Shopify products, using Shopify's counts as the starting stock. Orders count from that moment on. Older orders aren't imported.
+- **First run:** brings in your Shopify products, using Shopify's counts as the starting stock. Orders count from that moment on. Older orders can be brought in as sales history. They're kept as one total per day and sales channel, and never change stock. Shopify only shows the last 60 days unless the app has `read_all_orders`.
 - **Website and register sales:** come in with how they were paid. Refunds are followed.
 - **Stock changes made here** (check-ins, buys, counter sales, marketplace imports) are added to or taken off Shopify's count. It never overwrites Shopify's count.
 - **New in-stock items made here** become Shopify **drafts** tagged `dt-inventory`. Nothing goes live until you publish it. You can turn this off in Settings.

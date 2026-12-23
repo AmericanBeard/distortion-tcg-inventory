@@ -154,7 +154,35 @@ async function runMarket(get, db, now = () => new Date(), budget = 70) {
   const left = job.match.length + job.groups.length; if (!left) { job.done = {}; if (!err) job.finished = iso; } await save('market', {links, feed: job.feed, day: left ? D.settings.market?.day : day}); await save('marketJob', plain({...job, busy: null, err}));
   return {fetched: used, left, linked: Object.values(links).filter(e => e.i).length, unmatched: Object.values(links).filter(e => e.no).length, ...(err ? {error: err} : {})};
 }
-if (typeof module !== 'undefined') module.exports = {runSync, runMarket, pastSales, checkShop, Q, saleFrom, channelOf};
+// Older sales back to a chosen day, kept as one total per day and sales channel so a whole year stays light on a phone.
+// Works backwards in whole days. Every day is written complete, so running it again never counts anything twice.
+const addDays = (d, k) => new Date(Date.parse(d + 'T00:00:00Z') + k * 864e5).toISOString().slice(0, 10);
+async function olderSales(gql, db, {since, to = null, dry = false, first = null}, now = () => new Date(), budget = 60000) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(since)) throw new Error('Pick a start date');
+  const t0 = Date.now(), state = await db.state(); if (!state.started_at) throw new Error('Sync with Shopify first'); const start = new Date(state.started_at);
+  const scopes = (await gql(Q.shop, {})).currentAppInstallation.accessScopes.map(s => s.handle); if (!dry && !scopes.includes('read_all_orders')) return {needs: 'read_all_orders'};
+  const D = await db.load(['sales', 'settings']), byVar = new Map((await db.links()).map(l => [l.variant_id, l.product_id])), r = {seen: 0, orders: 0, already: 0, received: 0, days: 0, saved: 0};
+  let end = to || addDays(D.settings.history?.from || localDay(now()), 1); // the day after the last one to do
+  while (end > since && Date.now() - t0 < budget) {
+    const from = [addDays(end, -4), since].sort().pop(), got = new Map(), day = new Map(); let after = null;
+    do { const pg = (await gql(Q.orders, {after, q: "processed_at:>='" + from + "T07:00:00Z' AND processed_at:<'" + end + "T08:00:00Z'"})).orders; for (const o of pg.nodes) got.set(o.id, o); after = pg.pageInfo.hasNextPage ? pg.pageInfo.endCursor : null; } while (after);
+    for (const o of got.values()) { if (o.test || new Date(o.createdAt) >= start) continue; const s = saleFrom(o, byVar); if (s.date < from || s.date >= end) continue; r.seen++; if (!(s.lines || []).some(l => l.qty > 0)) continue;
+      if (D.sales[s.id]) { r.already++; if (!dry) continue; } r.orders++; r.received = Core.r2(r.received + s.payout);
+      if (!first || s.date < first) first = s.date;
+      const id = 'shd-' + s.date + '-' + s.channel.toLowerCase().replace(/[^a-z0-9]+/g, '-'), x = day.get(id) || {id, shopify: true, past: true, date: s.date, channel: s.channel, orders: 0, payout: 0, fees: 0, pay: {}, items: new Map(), createdAt: s.createdAt};
+      x.orders++; x.payout = Core.r2(x.payout + s.payout); x.fees = Core.r2(x.fees + Core.n(s.fees)); for (const k in s.pay || {}) x.pay[k] = Core.r2((x.pay[k] || 0) + s.pay[k]);
+      for (const l of s.lines) { if (!(l.qty > 0)) continue; const k = l.pid || l.desc, y = x.items.get(k) || {pid: l.pid, desc: l.desc, qty: 0, sum: 0}; y.qty += l.qty; y.sum += l.qty * Core.n(l.price); x.items.set(k, y); }
+      day.set(id, x); }
+    const recs = [...day.values()].map(({items, ...x}) => ({col: 'sales', id: x.id, doc: {...x, name: x.orders === 1 ? '1 order' : x.orders + ' orders', lines: [...items.values()].map(y => plain({pid: y.pid, desc: y.desc, qty: y.qty, price: Core.r2(y.sum / y.qty)})), updatedAt: now().toISOString()}}));
+    // A day that was done before may have a channel that's now empty. Clear it so nothing is left over.
+    if (!dry) { for (const x of Object.values(D.sales)) if (x.id.startsWith('shd-') && x.date >= from && x.date < end && !day.has(x.id)) await db.remove('sales', x.id); if (recs.length) await db.putAll(recs); }
+    r.saved += recs.length; r.days += Math.round((Date.parse(end) - Date.parse(from)) / 864e5); end = from;
+  }
+  const done = end <= since; if (done && !dry && first && first < (D.settings.history?.from || '9')) await db.putAll([{col: 'settings', id: 'history', doc: {id: 'history', from: first, updatedAt: now().toISOString()}}]);
+  return {...r, to: done ? null : end, first, done, scopes: scopes.includes('read_all_orders')};
+}
+
+if (typeof module !== 'undefined') module.exports = {runSync, runMarket, olderSales, pastSales, checkShop, Q, saleFrom, channelOf};
 
 if (typeof Deno !== 'undefined') {
   const env = k => Deno.env.get(k) || '', CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS'}, say = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {...CORS, 'Content-Type': 'application/json'}});
@@ -165,7 +193,7 @@ if (typeof Deno !== 'undefined') {
     return async (query, variables) => { for (let i = 0; ; i++) { const r = await fetch('https://' + shop + '/admin/api/' + API + '/graphql.json', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Shopify-Access-Token': access_token}, body: JSON.stringify({query, variables})}), j = await r.json().catch(() => ({})); const slow = r.status === 429 || j.errors?.[0]?.extensions?.code === 'THROTTLED'; if (slow && i < 6) { await sleep(1500 * (i + 1)); continue; } if (!r.ok || j.errors) throw new Error('Shopify: ' + (j.errors?.[0]?.message || j.errors || r.status)); return j.data; } };
   }
   Deno.serve(async req => {
-    if (req.method === 'OPTIONS') return new Response('ok', {headers: CORS}); if (req.method !== 'POST') return say({error: 'POST only', version: 9}, 405);
+    if (req.method === 'OPTIONS') return new Response('ok', {headers: CORS}); if (req.method !== 'POST') return say({error: 'POST only', version: 10}, 405);
     const {createClient} = await import('npm:@supabase/supabase-js@2'), sb = createClient(env('SUPABASE_URL'), secret(), {auth: {persistSession: false}}), ck = req.headers.get('x-cron-key');
     if (!(ck && (await sb.rpc('cron_ok', {k: ck})).data === true)) { const {data} = await sb.auth.getUser((req.headers.get('authorization') || '').replace(/^Bearer /i, '')), em = data?.user?.email?.toLowerCase(); const m = em && await sb.from('members').select('email').eq('email', em).maybeSingle(); if (!m?.data) return say({error: 'Sign in first'}, 401); }
     const body = await req.json().catch(() => ({})) || {}; if (body.check) { try { return say(await checkShop(await shopify())); } catch (e) { return say({error: String(e.message || e)}, 500); } }
@@ -175,6 +203,7 @@ if (typeof Deno !== 'undefined') {
       load: async cols => { const D = {products: {}, purchases: {}, sales: {}, adjusts: {}, supplies: {}, settings: {}}; for (const r of await all('records', 'col,id,doc', ['col', 'id'], cols)) D[r.col][r.id] = r.doc; return D; }};
     if (body.market) { const tcg = async path => { await sleep(100); const r = await fetch('https://tcgcsv.com/' + path, {headers: {'User-Agent': 'InventoryPricer/1.0'}}); if (r.status === 404) return null; if (!r.ok) throw new Error('Market prices: ' + r.status); return path.endsWith('.txt') ? r.text() : r.json(); }; try { return say(await runMarket(tcg, db)); } catch (e) { return say({error: String(e.message || e)}, 500); } }
     const got = ok(await sb.from('shopify_state').update({lock_until: new Date(+t + 300000).toISOString()}).eq('id', 1).or('lock_until.is.null,lock_until.lt.' + t.toISOString()).select()); if (!got.length) return say({message: 'A sync is already running'});
+    if (body.older) { try { return say(await olderSales(await shopify(), db, body.older)); } catch (e) { return say({error: String(e.message || e)}, 500); } finally { await sb.from('shopify_state').update({lock_until: null}).eq('id', 1); } }
     if (body.past) { try { return say(await pastSales(await shopify(), db, body.after || null)); } catch (e) { return say({error: String(e.message || e)}, 500); } finally { await sb.from('shopify_state').update({lock_until: null}).eq('id', 1); } }
     try { const g = await runSync(await shopify(), db), bad = g.problems.length ? g.problems.length + ' item(s) had a problem. First: ' + g.problems[0] : null; if (ck) { const next = fetch(env('SUPABASE_URL') + '/functions/v1/shopify-sync', {method: 'POST', headers: {'Content-Type': 'application/json', 'x-cron-key': ck}, body: '{"market":true}'}).catch(() => {}); globalThis.EdgeRuntime?.waitUntil?.(next); } // market prices get their own run, so neither holds up the other
       ok(await sb.from('shopify_status').update({last_ok: new Date().toISOString(), last_error: bad, linked: g.linked}).eq('id', 1)); return say({...g, message: 'Synced: ' + g.orders + ' orders, ' + g.stock + ' stock changes, ' + g.items + ' new items from Shopify, ' + g.drafts + ' drafts added, ' + g.prices + ' prices changed'}); }

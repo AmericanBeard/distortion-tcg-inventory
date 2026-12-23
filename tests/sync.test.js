@@ -1,11 +1,11 @@
 // The Shopify sync against a pretend store. Run with: node --test
-const test = require('node:test'), A = require('node:assert'); global.Core = require('../core.js'); global.Parse = require('../parse.js'); global.Market = require('../market.js'); const {runSync, runMarket, pastSales, checkShop} = require('../supabase/sync.src.js');
+const test = require('node:test'), A = require('node:assert'); global.Core = require('../core.js'); global.Parse = require('../parse.js'); global.Market = require('../market.js'); const {runSync, runMarket, olderSales, pastSales, checkShop} = require('../supabase/sync.src.js');
 const M = a => ({shopMoney: {amount: String(a)}});
 function world() {
   const shop = {v: {}, orders: [], keys: new Set(), calls: [], saves: 0, failNext: null}, st = {id: 1}, L = {}, R = {products: {}, purchases: {}, sales: {}, adjusts: {}, supplies: {}, settings: {}}; let k = 100, t = 0;
   const addV = (id, title, sku, price, q, x = {}) => shop.v[id] = {id: 'gid://shopify/ProductVariant/' + id, title: 'Default Title', sku, barcode: null, price: String(price), product: {id: 'gid://shopify/Product/' + id, title, productType: '', vendor: '', tags: x.tags || []}, item: 'gid://shopify/InventoryItem/' + id, q, cost: x.cost, createdAt: x.created};
   const gql = async (q, v) => { const op = q.match(/(?:query|mutation) (\w+)/)[1]; shop.calls.push(op); shop.during?.(op);
-    if (op === 'DtShop') return {shop: {name: 'Shop', currencyCode: 'USD', ianaTimezone: 'America/Los_Angeles'}, currentAppInstallation: {accessScopes: [{handle: 'read_orders'}]}, locations: {nodes: [{id: 'L1', name: 'Store', isActive: true}]}};
+    if (op === 'DtShop') return {shop: {name: 'Shop', currencyCode: 'USD', ianaTimezone: 'America/Los_Angeles'}, currentAppInstallation: {accessScopes: [{handle: 'read_orders'}, ...(shop.all ? [{handle: 'read_all_orders'}] : [])]}, locations: {nodes: [{id: 'L1', name: 'Store', isActive: true}]}};
     if (op === 'DtLocation') return {location: {id: 'L1'}};
     if (op === 'DtVariants') return {productVariants: {pageInfo: {}, nodes: Object.values(shop.v).map(x => ({...x, inventoryItem: {id: x.item, tracked: true, unitCost: x.cost ? {amount: String(x.cost)} : null, inventoryLevel: x.q == null ? null : {quantities: [{name: 'available', quantity: x.q}]}}}))}};
     if (op === 'DtOrders') return {orders: {pageInfo: {}, nodes: shop.orders}};
@@ -15,7 +15,7 @@ function world() {
     if (op === 'DtPrice') { const x = v.variants[0]; A.equal(shop.v[x.id.split('/').pop()].product.id, v.product); shop.v[x.id.split('/').pop()].price = x.price; return {productVariantsBulkUpdate: {userErrors: []}}; }
     if (op === 'DtCreate') { const id = ++k, i = v.input, x = addV(id, i.title, i.variants[0].sku, i.variants[0].price, null, {tags: i.tags}); x.status = i.status; return {productSet: {product: {id: 'p', variants: {nodes: [{id: x.id, inventoryItem: {id: x.item}}]}}, userErrors: []}}; } };
   const cp = x => JSON.parse(JSON.stringify(x)), db = {state: async () => ({...st}), setState: async s => Object.assign(st, s), links: async () => cp(Object.values(L)), linkAll: async a => { shop.saves++; if (shop.linkFail) { shop.linkFail = 0; throw new Error('timed out'); } for (const l of a) L[l.product_id] = cp(l); }, load: async () => cp(R), putAll: async a => { shop.saves++; for (const r of a) R[r.col][r.id] = cp(r.doc); }, remove: async (c, id) => { delete R[c][id]; }};
-  const now = () => new Date(Date.UTC(2026, 11, 1, 20, t++)); return {shop, R, L, addV, on: id => Core.compute(R).stock.get(id)?.on, run: () => runSync(gql, db, now), check: () => checkShop(gql, now), past: () => pastSales(gql, db, null, 8, now), market: (get, at, budget) => runMarket(get, db, () => new Date(at), budget)};
+  const now = () => new Date(Date.UTC(2026, 11, 1, 20, t++)); return {shop, R, L, addV, on: id => Core.compute(R).stock.get(id)?.on, run: () => runSync(gql, db, now), check: () => checkShop(gql, now), past: () => pastSales(gql, db, null, 8, now), older: (o, b) => olderSales(gql, db, o, now, b), market: (get, at, budget) => runMarket(get, db, () => new Date(at), budget)};
 }
 const order = (id, vid, qty, price, o = {}) => ({id: 'gid://shopify/Order/' + id, name: '#' + id, createdAt: '2026-12-02T03:00:00Z', updatedAt: '2026-12-02T03:00:00Z', processedAt: '2026-12-02T03:00:00Z', sourceName: 'web', displayFinancialStatus: 'PAID', netPaymentSet: M(qty * price * 1.08), currentTotalPriceSet: M(qty * price * 1.08), currentTotalTaxSet: M(qty * price * .08), lineItems: {nodes: [{id: 'li' + id, name: 'x', currentQuantity: qty, variant: {id: 'gid://shopify/ProductVariant/' + vid}, discountedUnitPriceAfterAllDiscountsSet: M(price)}]}, refunds: [], transactions: [{kind: 'SALE', status: 'SUCCESS', gateway: 'shopify_payments', amountSet: M(qty * price * 1.08), fees: [{amount: {amount: '3'}}]}], ...o});
 
@@ -95,4 +95,15 @@ test('market prices: matched once, refreshed daily, never fetched twice in a day
   A.equal(see('sv-1').state, 'low'); A.equal(see('sv-1').to, 110); A.deepEqual(w.R.settings.market.links['sv-1'].h.map(x => x[1]), [52, 110]);
   hits = []; w.R.products['sv-2'].mkt = {url: 'https://www.tcgplayer.com/product/4/pokemon-swsh11-lost-origin-lost-origin-booster-box'}; await w.market(get, '2026-12-24T22:00:00Z'); A.equal(w.R.settings.market.links['sv-2'].i, 4); // a pasted link is looked up right away
   w.R.settings.marketJob = {}; feed = 'day3'; const g2 = await w.market(async f => { if (f !== 'last-updated.txt') throw new Error('503'); return feed; }, '2026-12-25T21:00:00Z'); A.equal(g2.error, '503'); A.equal(w.R.settings.market.links['sv-1'].m, 110); A.ok(w.R.settings.marketJob.groups.length); // an outage keeps yesterday's prices and tries again
+});
+test('older sales come in as daily totals, once, and never touch stock', async () => {
+  const w = world(), at = (id, v, q, p, d, x) => order(id, v, q, p, {createdAt: d, processedAt: d, ...x}); w.addV(1, 'Japanese Pokemon 151 Booster Box', 'A1', 150, 10, {cost: 100, created: '2026-01-08T03:00:00Z'}); await w.run();
+  w.shop.orders = [at(5, 1, 2, 150, '2026-11-20T20:00:00Z')]; await w.past(); // already here, one by one
+  w.shop.orders.push(at(6, 1, 1, 150, '2026-03-05T20:00:00Z'), at(7, 1, 3, 110, '2026-03-05T21:00:00Z'), at(8, 1, 1, 90, '2026-03-05T22:00:00Z', {sourceName: 'tiktok'}), at(9, 1, 1, 90, '2026-03-06T07:30:00Z'), at(10, 1, 1, 90, '2025-12-31T20:00:00Z'), at(11, 1, 1, 90, '2026-03-05T22:00:00Z', {test: true}), at(12, 1, 4, 1, '2026-12-02T20:00:00Z'));
+  A.deepEqual(await w.older({since: '2026-01-01'}), {needs: 'read_all_orders'}); w.shop.all = true;
+  const dry = await w.older({since: '2026-01-01', dry: true}); A.equal(Object.keys(w.R.sales).length, 1); A.equal(dry.orders, 4);
+  let g = await w.older({since: '2026-01-01'}); A.equal(g.done, true); A.equal(g.first, '2026-03-05'); A.equal(w.R.settings.history.from, '2026-03-05'); const once = JSON.stringify(Object.values(w.R.sales).map(({updatedAt, ...s}) => s));
+  for (let to = '2026-12-02', i = 0; to; i++) { A.ok(i < 200); g = await w.older({since: '2026-01-01', to}, 0.5); if (g.to === to) continue; to = g.to; } A.equal(JSON.stringify(Object.values(w.R.sales).map(({updatedAt, ...s}) => s)), once); // in pieces, over the top
+  const d = w.R.sales['shd-2026-03-05-website'], c = Core.compute(w.R); A.deepEqual([d.orders, d.lines.length, d.lines[0].qty, d.lines[0].price], [3, 1, 5, 114]); A.equal(Object.keys(w.R.sales).length, 3);
+  A.equal(c.stock.get('sv-1').sold, 8); A.equal(w.on('sv-1'), 10); const calls = w.shop.calls.length; w.shop.orders = []; await w.run(); A.equal(w.shop.v[1].q, 10); A.equal(w.shop.calls.slice(calls).some(x => /Adjust|Cost|Create|Activate|Price/.test(x)), false);
 });

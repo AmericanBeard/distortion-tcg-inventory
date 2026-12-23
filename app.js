@@ -42,10 +42,11 @@ const addP = (d, p, k) => { d = new Date(d); if (p === 'day') d.setDate(d.getDat
 const NAMES = {day: ['today', 'yesterday'], week: ['this week', 'last week'], month: ['this month', 'last month'], quarter: ['this quarter', 'last quarter'], year: ['this year', 'last year']};
 const within = (a, b) => s => { const d = parseD(s); return d && d >= a && d < b; };
 const gotDate = p => p.recvDate || p.date;
+const ordersIn = s => s.orders || 1; // older sales are kept as one total per day and channel
 function metrics(a, b) {
   const inR = within(a, b), sold = vals('sales').filter(s => inR(s.date)), c = sold.map(s => R.sales.get(s.id)).filter(Boolean);
   const rev = sum(c, x => x.received), cogs = sum(c, x => x.cogs), sup = sum(vals('supplies').filter(s => inR(s.date)), s => s.amount), dq = sum(c, x => x.dq);
-  return {rev, cogs, sup, net: rev - cogs - sup, units: sum(c, x => x.units), orders: sold.length, nocost: c.filter(x => x.unknown).length, murky: sum(c.filter(x => x.unknown), x => x.received) > .1 * rev, // too much sold without a cost to call the rest profit
+  return {rev, cogs, sup, net: rev - cogs - sup, units: sum(c, x => x.units), orders: sum(sold, ordersIn), nocost: sum(sold, s => { const x = R.sales.get(s.id); return x?.unknown ? Math.min(ordersIn(s), sum((s.lines || []).filter((l, i) => x.lines[i].nc), l => l.qty)) : 0; }), murky: sum(c, x => sum(x.lines.filter(l => l.nc), l => l.received)) > .1 * rev, // too much sold without a cost to call the rest profit
    
     bought: sum(vals('purchases').filter(p => p.status !== 'cancelled' && inR(p.date)), p => landed(p).total), avg: dq ? sum(c, x => x.days) / dq : null, margin: rev > 0 ? (rev - cogs - sup) / rev : null};
 }

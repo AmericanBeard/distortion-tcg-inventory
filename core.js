@@ -78,7 +78,7 @@ function compute(d) {
       const lines = ls.map((l, i) => { const q = n(l.qty), c = l.pid ? costNow(l.pid) : null; if (c == null && q > 0) unknown = true;
         const cost = r2((c || 0) * q), got = W ? rec * w[i] / W : qs ? rec * q / qs : 0; cogs += cost;
         if (l.pid && q) { const x = get(l.pid); x.sold += q; if (!x.last || s.date > x.last) x.last = s.date; } if (l.pid && q && !s.past) { for (const y of take(l.pid, q)) { const a = new Date(y.date), b = new Date(s.date), k = Math.round((b - a) / 864e5); if (k >= 0) { days += k * y.q; dq += y.q; } } }
-        return {cost, received: got, profit: got - cost}; });
+        return {cost, received: got, profit: got - cost, nc: c == null && q > 0}; });
       sales.set(s.id, {received: rec, cogs: r2(cogs), profit: r2(rec - cogs), units: qs, unknown, lines, days, dq});
     }
     else if (e.q >= 0) give(e.pid, e.q, e.unit, e.date, e.restock);
