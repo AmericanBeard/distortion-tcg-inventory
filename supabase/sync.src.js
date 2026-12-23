@@ -4,6 +4,7 @@
 // Shopify stock is only ever nudged up or down by what changed here. It is never overwritten.
 const API = '2026-10', TAG = 'dt-inventory';
 const Q = {
+shop: `query DtShop { shop { name currencyCode ianaTimezone } currentAppInstallation { accessScopes { handle } } locations(first: 20) { nodes { id name isActive } } }`,
 location: `query DtLocation { location { id name } }`,
 variants: `query DtVariants($after: String, $loc: ID!) { productVariants(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { id title sku barcode price product { title productType vendor tags status featuredMedia { preview { image { url(transform: {maxWidth: 160}) } } } } inventoryItem { id tracked unitCost { amount } inventoryLevel(locationId: $loc) { quantities(names: ["available"]) { name quantity } } } } } }`,
 orders: `query DtOrders($after: String, $q: String!) { orders(first: 25, after: $after, query: $q, sortKey: UPDATED_AT) { pageInfo { hasNextPage endCursor } nodes { id name createdAt updatedAt processedAt test sourceName sourceIdentifier displayFinancialStatus app { name } netPaymentSet { shopMoney { amount } } currentTotalPriceSet { shopMoney { amount } } currentTotalTaxSet { shopMoney { amount } } lineItems(first: 100) { nodes { id name sku currentQuantity isGiftCard variant { id } discountedUnitPriceAfterAllDiscountsSet { shopMoney { amount } } } } refunds(first: 20) { refundLineItems(first: 50) { nodes { quantity restocked lineItem { id } } } } transactions(first: 20) { kind status gateway amountSet { shopMoney { amount } } fees { amount { amount } } } } } }`,
@@ -26,6 +27,16 @@ function saleFrom(o, byVariant) {
   return plain({id: 'sh-' + num(o.id), shopify: true, date: localDay(o.processedAt || o.createdAt), channel: channelOf(o), name: o.name, ext: 'shopify:' + num(o.id), srcId: o.sourceIdentifier, lines: lines.map(plain), pay, payout: Core.r2(gross - amt(o.currentTotalTaxSet) - fees), fees: Core.r2(fees), createdAt: o.createdAt});
 }
 const localDay = iso => new Intl.DateTimeFormat('en-CA', {timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit'}).format(new Date(iso));
+
+// Looks at the store and reports what a sync would find. Changes nothing, here or in Shopify.
+async function checkShop(gql, now = () => new Date()) {
+  const {shop, currentAppInstallation, locations} = await gql(Q.shop, {}), loc = (await gql(Q.location, {})).location, r = {check: true, shop: shop.name, currency: shop.currencyCode, timezone: shop.ianaTimezone, scopes: currentAppInstallation.accessScopes.map(s => s.handle), location: loc.name, locations: locations.nodes.filter(l => l.isActive).map(l => l.name), variants: 0, status: {}, units: 0, inStock: 0, negative: 0, untracked: 0, notAtLocation: 0, noSku: 0, repeatedSku: 0, noCost: 0, types: {}, orders: 0, channels: {}};
+  const skus = new Map(); let after = null;
+  do { const pg = (await gql(Q.variants, {after, loc: loc.id})).productVariants; for (const v of pg.nodes) { const q = v.inventoryItem.inventoryLevel?.quantities?.[0]?.quantity ?? null, st = v.product.status, ty = Parse.categorize(v.product.title).type || 'Other'; r.variants++; r.status[st] = (r.status[st] || 0) + 1; r.types[ty] = (r.types[ty] || 0) + 1; if (!v.inventoryItem.tracked) r.untracked++; else if (q == null) r.notAtLocation++; else if (q < 0) r.negative++; else if (q) { r.inStock++; r.units += q; } if (!v.inventoryItem.unitCost) r.noCost++; if (v.sku) skus.set(v.sku.toUpperCase(), (skus.get(v.sku.toUpperCase()) || 0) + 1); else r.noSku++; } after = pg.pageInfo.hasNextPage ? pg.pageInfo.endCursor : null; } while (after);
+  r.repeatedSku = [...skus.values()].filter(x => x > 1).length;
+  const o = (await gql(Q.orders, {after: null, q: "created_at:>='" + new Date(+now() - 14 * 864e5).toISOString() + "'"})).orders; r.orders = o.nodes.length; r.moreOrders = o.pageInfo.hasNextPage; for (const x of o.nodes) { const k = channelOf(x) + ' (' + (x.sourceName || '?') + ')'; r.channels[k] = (r.channels[k] || 0) + 1; }
+  return r;
+}
 
 async function runSync(gql, db, now = () => new Date()) {
   const oops = u => { if (u?.length) throw new Error(u.map(x => x.message).join('; ')); }, state = await db.state(), first = !state.started_at, began = now().toISOString();
@@ -86,7 +97,7 @@ async function runSync(gql, db, now = () => new Date()) {
   }
   log.linked = [...links.values()].filter(l => !l.gone).length; return log;
 }
-if (typeof module !== 'undefined') module.exports = {runSync, Q, saleFrom, channelOf};
+if (typeof module !== 'undefined') module.exports = {runSync, checkShop, Q, saleFrom, channelOf};
 
 if (typeof Deno !== 'undefined') {
   const env = k => Deno.env.get(k) || '', CORS = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS'}, say = (o, s = 200) => new Response(JSON.stringify(o), {status: s, headers: {...CORS, 'Content-Type': 'application/json'}});
@@ -100,6 +111,7 @@ if (typeof Deno !== 'undefined') {
     if (req.method === 'OPTIONS') return new Response('ok', {headers: CORS}); if (req.method !== 'POST') return say({error: 'POST only'}, 405);
     const {createClient} = await import('npm:@supabase/supabase-js@2'), sb = createClient(env('SUPABASE_URL'), secret(), {auth: {persistSession: false}}), ck = env('CRON_KEY');
     if (!(ck && req.headers.get('x-cron-key') === ck)) { const {data} = await sb.auth.getUser((req.headers.get('authorization') || '').replace(/^Bearer /i, '')), em = data?.user?.email?.toLowerCase(); const m = em && await sb.from('members').select('email').eq('email', em).maybeSingle(); if (!m?.data) return say({error: 'Sign in first'}, 401); }
+    if ((await req.json().catch(() => ({})))?.check) { try { return say(await checkShop(await shopify())); } catch (e) { return say({error: String(e.message || e)}, 500); } }
     const ok = r => { if (r.error) throw new Error(r.error.message); return r.data; }, t = new Date();
     const got = ok(await sb.from('shopify_state').update({lock_until: new Date(+t + 300000).toISOString()}).eq('id', 1).or('lock_until.is.null,lock_until.lt.' + t.toISOString()).select()); if (!got.length) return say({message: 'A sync is already running'});
     const all = async (tb, sel, order) => { const out = []; for (let i = 0; ; i += 1000) { let q = sb.from(tb).select(sel).range(i, i + 999); for (const o of order) q = q.order(o); if (tb === 'records') q = q.eq('deleted', false); const d = ok(await q); out.push(...d); if (d.length < 1000) return out; } };
