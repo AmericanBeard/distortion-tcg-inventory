@@ -107,3 +107,16 @@ test('older sales come in as daily totals, once, and never touch stock', async (
   const d = w.R.sales['shd-2026-03-05-website'], c = Core.compute(w.R); A.deepEqual([d.orders, d.lines.length, d.lines[0].qty, d.lines[0].price], [3, 1, 5, 114]); A.equal(Object.keys(w.R.sales).length, 3);
   A.equal(c.stock.get('sv-1').sold, 8); A.equal(w.on('sv-1'), 10); const calls = w.shop.calls.length; w.shop.orders = []; await w.run(); A.equal(w.shop.v[1].q, 10); A.equal(w.shop.calls.slice(calls).some(x => /Adjust|Cost|Create|Activate|Price/.test(x)), false);
 });
+test('a count changed in Shopify is followed here, and never sent back', async () => {
+  const w = world(); w.addV(1, 'Box', 'A1', 50, 8, {cost: 34}); w.addV(2, 'Other', 'A2', 50, 5); await w.run(); const adj = () => w.shop.calls.filter(x => x === 'DtAdjust').length;
+  w.shop.v[1].q = 38; await w.run(); A.equal(w.on('sv-1'), 8); const g = await w.run(); A.equal(g.followed, 1); A.equal(w.on('sv-1'), 38); A.equal(w.shop.v[1].q, 38); A.equal(adj(), 0);
+  A.equal(Core.compute(w.R).stock.get('sv-1').avg, 34); A.equal(w.R.products['sv-1'].shop.off, undefined); w.shop.saves = 0; A.equal((await w.run()).followed, 0); A.equal(w.shop.saves, 0);
+  w.shop.v[1].q = 30; await w.run(); await w.run(); A.equal(w.on('sv-1'), 30); // and down again
+  w.shop.v[1].q = 35; w.R.adjusts.a = {id: 'a', kind: 'count', pid: 'sv-1', qty: -2, date: '2026-12-02'}; await w.run(); await w.run(); await w.run(); A.equal(w.shop.v[1].q, 33); A.equal(w.on('sv-1'), 33); A.equal(adj(), 1); A.equal(w.on('sv-2'), 5); // both sides at once
+});
+test('a sale in the middle of a sync, or a failed send, is not mistaken for a changed count', async () => {
+  const w = world(); w.addV(1, 'Box', 'A1', 50, 8); await w.run(); let once = true;
+  w.shop.during = op => { if (op === 'DtOrders' && once) { once = false; w.shop.v[1].q = 7; w.shop.orders = [order(5, 1, 1, 50)]; } }; await w.run(); w.shop.during = null; A.equal(w.on('sv-1'), 7); await w.run(); await w.run(); A.equal(w.on('sv-1'), 7);
+  A.equal(Object.keys(w.R.adjusts).some(k => k.startsWith('shop-set')), false);
+  w.R.adjusts.a = {id: 'a', kind: 'count', pid: 'sv-1', qty: 3, date: '2026-12-02'}; w.shop.failNext = true; await w.run(); await w.run(); await w.run(); A.equal(w.shop.v[1].q, 10); A.equal(w.on('sv-1'), 10); A.equal(Object.keys(w.R.adjusts).some(k => k.startsWith('shop-set')), false);
+});

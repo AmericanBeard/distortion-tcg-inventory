@@ -75,6 +75,7 @@ If **Sync now** works but nothing happens by itself, step 4 is the likely cause.
 - **First run:** brings in your Shopify products, using Shopify's counts as the starting stock. Orders count from that moment on. Older orders can be brought in as sales history. They're kept as one total per day and sales channel, and never change stock. Shopify only shows the last 60 days unless the app has `read_all_orders`.
 - **Website and register sales:** come in with how they were paid. Refunds are followed.
 - **Stock changes made here** (check-ins, buys, counter sales, marketplace imports) are added to or taken off Shopify's count. It never overwrites Shopify's count.
+- **Shopify's count wins:** if someone changes a count in Shopify, the app follows it within about 20 minutes. Record each delivery in one place only. If it's already added in Shopify, don't check it in here too, because that would add it twice.
 - **New in-stock items made here** become Shopify **drafts** tagged `dt-inventory`. Nothing goes live until you publish it. You can turn this off in Settings.
 - **Prices** of linked items live in Shopify. A price you approve in Price check, or type on an item, is sent there on the next sync. If someone changed it in Shopify first, theirs stays.
 - **Market prices** come from TCGCSV's free daily copy of TCGplayer, fetched once a day by the sync. They cover ungraded singles and sealed product, not slabs or your own pack bundles.
