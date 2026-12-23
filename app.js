@@ -194,6 +194,8 @@ $('#itemForm').onsubmit = async e => {
   const o = {...(prev || newProduct({}))}, num = new Set(['price', 'cost', 'low']); for (const k in FF) { const v = $('#f_' + k).value.trim(); o[FF[k]] = v === '' ? null : num.has(k) ? n(v) : v; }
   if (n(o.cost) !== n(prev?.cost)) o.costEst = null; o.sku = o.sku.toUpperCase(); o.bin = binOf(o.bin); o.photos = dlgPhotos; const clash = Object.values(D.products).find(p => p.id !== o.id && p.sku === o.sku); if (clash) { toast('“' + clash.title + '” already uses SKU ' + o.sku); return; }
   if (/[^\x20-\x7e]/.test(o.sku)) { toast('A SKU can only use plain letters, numbers and dashes'); return; }
+  // Shopify holds the price of anything linked to it, so a new one is sent there rather than kept here.
+  if (prev?.shop && n(o.price) > 0 && n(o.price) !== n(prev.price)) { o.want = {price: r2(n(o.price)), from: n(prev.price), at: nowISO()}; o.price = prev.price; o.wantOff = null; }
   const ops = [['products', o.id, o]], q0 = prev ? 0 : Math.round(n($('#f_open').value)); if (q0 > 0) ops.push(['adjusts', uid(), {kind: 'opening', pid: o.id, qty: q0, cost: o.cost, date: ymd(today()), createdAt: nowISO()}]);
   $('#itemDlg').close(); const undo = await commit(ops); toast(prev ? 'Saved' : 'Added ' + o.sku, undo);
 };
@@ -296,7 +298,7 @@ addEventListener('hashchange', route); $('.views a[data-v=dash]').onclick = e =>
 const addMenu = $('#addMenu'), setAdd = o => { addMenu.hidden = !o; $('#addBtn').setAttribute('aria-expanded', o); if (o) addMenu.querySelector('button').focus(); };
 $('#addBtn').onclick = e => { e.stopPropagation(); setAdd(addMenu.hidden); }; document.addEventListener('click', e => { if (!e.target.closest('#addBtn')) setAdd(false); });
 addMenu.onkeydown = e => { const b = [...addMenu.querySelectorAll('button')], k = b.indexOf(document.activeElement); if (e.key === 'Escape') { setAdd(false); $('#addBtn').focus(); } else if (/^Arrow(Up|Down)$/.test(e.key)) { e.preventDefault(); b[(k + (e.key === 'ArrowDown' ? 1 : b.length - 1)) % b.length].focus(); } };
-const DO = {product: () => openItem(), supply: () => openSupply(), buy: () => openCounter('buy'), trade: () => openCounter('trade'), sell: () => openCounter('sell'), invoice: () => openInvoice(), label: () => openShip(), import: () => openImport(), costs: () => openCosts(), pickinv: () => $('#pickInv').click(), snapinv: () => pickPhotos(true, f => readInvoice(f[0]))};
+const DO = {product: () => openItem(), supply: () => openSupply(), buy: () => openCounter('buy'), trade: () => openCounter('trade'), sell: () => openCounter('sell'), invoice: () => openInvoice(), label: () => openShip(), import: () => openImport(), costs: () => openCosts(), prices: () => openPrices(), pickinv: () => $('#pickInv').click(), snapinv: () => pickPhotos(true, f => readInvoice(f[0]))};
 document.addEventListener('click', e => {
   const b = e.target.closest('button,img[data-view]'); if (!b) return; const d = b.dataset;
   if (d.do) DO[d.do]?.(); else if (d.edit) openItem(V.products[d.edit]); else if (d.sell) openCounter('sell', V.products[d.sell]); else if (d.label) openLabel(V.products[d.label]); else if (d.view) viewPhotos(V.products[d.view].photos, 0);
@@ -307,7 +309,7 @@ document.addEventListener('click', e => {
 });
 $('#fGame').onchange = e => { fGame = e.target.value; limit = PAGE; renderTable(); }; $('#fType').onchange = e => { fType = e.target.value; limit = PAGE; renderTable(); }; $('#fSort').onchange = e => { fSort = e.target.value; limit = PAGE; renderTable(); };
 $('#demoBtn').onclick = () => { showSample = !showSample; ls('sample', showSample ? '1' : '0'); apply(); };
-const DASH = [['kpis', 'Sales numbers', true], ['pnl', 'Profit and loss', true], ['costs', 'Items that need a cost', true], ['markets', 'Where you sell', true], ['games', 'What sells', true], ['sellers', 'Best and slowest sellers', true], ['stats', 'Inventory totals', true], ['aging', 'How long stock has been waiting', true], ['stale', 'Stale items', true], ['supplies', 'Supplies and fees', true]];
+const DASH = [['kpis', 'Sales numbers', true], ['pnl', 'Profit and loss', true], ['costs', 'Items that need a cost', true], ['prices', 'Price check', true], ['markets', 'Where you sell', true], ['games', 'What sells', true], ['sellers', 'Best and slowest sellers', true], ['stats', 'Inventory totals', true], ['aging', 'How long stock has been waiting', true], ['stale', 'Stale items', true], ['supplies', 'Supplies and fees', true]];
 const prefs = () => { try { return JSON.parse(ls('dash')) || {}; } catch (e) { return {}; } }, applyDash = () => { const p = prefs(); DASH.forEach(([k, , on]) => document.body.classList.toggle('no-' + k, !(p[k] ?? on))); }; applyDash();
 $('#dashBtn').onclick = () => { const p = prefs(); $('#dashOpts').innerHTML = DASH.map(([k, l, on]) => '<label class="toggle"><input type="checkbox" data-k="' + k + '"' + (p[k] ?? on ? ' checked' : '') + '> ' + l + '</label>').join(''); $('#dashDlg').showModal(); }; $('#dashOpts').onchange = e => { ls('dash', JSON.stringify({...prefs(), [e.target.dataset.k]: e.target.checked})); applyDash(); };
 
@@ -325,7 +327,7 @@ $('#shopSync').onclick = async () => { $('#shopSync').disabled = true; toast('Sy
 function apply() {
   empty = !['products', 'purchases', 'sales', 'supplies'].some(c => Object.keys(D[c]).length); demo = empty && showSample; V = demo ? sample() : D; R = compute(V);
   $('#demo').hidden = !empty; $('#demoMsg').textContent = demo ? 'You’re looking at sample data. It isn’t saved and disappears when you add something.' : 'Nothing logged yet. Drop in a supplier invoice to get started, or look around with sample data first.'; $('#demoBtn').textContent = demo ? 'Hide sample data' : 'Show sample data';
-  renderHero(); renderHealth(); renderSupplies(); renderTable(); refreshCosts(); renderIncoming(); renderSales(); renderSync();
+  renderHero(); renderHealth(); renderSupplies(); renderTable(); refreshCosts(); refreshPrices(); renderIncoming(); renderSales(); renderSync();
   const list = (id, a) => $(id).innerHTML = [...new Set(a.filter(Boolean))].sort((x, y) => x.localeCompare(y, undefined, {numeric: true})).map(x => '<option value="' + esc(x) + '">').join('');
   list('#bins', Object.values(D.products).map(p => p.bin)); list('#sups', Object.values(D.purchases).filter(p => p.kind !== 'counter').map(p => p.supplier)); list('#custs', [...Object.values(D.purchases), ...Object.values(D.sales)].map(x => x.customer));
 }

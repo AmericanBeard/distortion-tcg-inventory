@@ -1,9 +1,9 @@
 // The Shopify sync against a pretend store. Run with: node --test
-const test = require('node:test'), A = require('node:assert'); global.Core = require('../core.js'); global.Parse = require('../parse.js'); const {runSync, pastSales, checkShop} = require('../supabase/sync.src.js');
+const test = require('node:test'), A = require('node:assert'); global.Core = require('../core.js'); global.Parse = require('../parse.js'); global.Market = require('../market.js'); const {runSync, runMarket, pastSales, checkShop} = require('../supabase/sync.src.js');
 const M = a => ({shopMoney: {amount: String(a)}});
 function world() {
   const shop = {v: {}, orders: [], keys: new Set(), calls: [], saves: 0, failNext: null}, st = {id: 1}, L = {}, R = {products: {}, purchases: {}, sales: {}, adjusts: {}, supplies: {}, settings: {}}; let k = 100, t = 0;
-  const addV = (id, title, sku, price, q, x = {}) => shop.v[id] = {id: 'gid://shopify/ProductVariant/' + id, title: 'Default Title', sku, barcode: null, price: String(price), product: {title, productType: '', vendor: '', tags: x.tags || []}, item: 'gid://shopify/InventoryItem/' + id, q, cost: x.cost, createdAt: x.created};
+  const addV = (id, title, sku, price, q, x = {}) => shop.v[id] = {id: 'gid://shopify/ProductVariant/' + id, title: 'Default Title', sku, barcode: null, price: String(price), product: {id: 'gid://shopify/Product/' + id, title, productType: '', vendor: '', tags: x.tags || []}, item: 'gid://shopify/InventoryItem/' + id, q, cost: x.cost, createdAt: x.created};
   const gql = async (q, v) => { const op = q.match(/(?:query|mutation) (\w+)/)[1]; shop.calls.push(op); shop.during?.(op);
     if (op === 'DtShop') return {shop: {name: 'Shop', currencyCode: 'USD', ianaTimezone: 'America/Los_Angeles'}, currentAppInstallation: {accessScopes: [{handle: 'read_orders'}]}, locations: {nodes: [{id: 'L1', name: 'Store', isActive: true}]}};
     if (op === 'DtLocation') return {location: {id: 'L1'}};
@@ -12,9 +12,10 @@ function world() {
     if (op === 'DtAdjust') { const c = v.input.changes[0], x = Object.values(shop.v).find(y => y.item === c.inventoryItemId); if (!shop.keys.has(v.key)) { shop.keys.add(v.key); x.q += c.delta; } if (shop.failNext) { shop.failNext = null; throw new Error('connection lost'); } return {inventoryAdjustQuantities: {userErrors: []}}; }
     if (op === 'DtActivate') { Object.values(shop.v).find(y => y.item === v.item).q = 0; return {inventoryActivate: {userErrors: []}}; }
     if (op === 'DtCost') { Object.values(shop.v).find(y => y.item === v.id).cost = v.input.cost; return {inventoryItemUpdate: {userErrors: []}}; }
+    if (op === 'DtPrice') { const x = v.variants[0]; A.equal(shop.v[x.id.split('/').pop()].product.id, v.product); shop.v[x.id.split('/').pop()].price = x.price; return {productVariantsBulkUpdate: {userErrors: []}}; }
     if (op === 'DtCreate') { const id = ++k, i = v.input, x = addV(id, i.title, i.variants[0].sku, i.variants[0].price, null, {tags: i.tags}); x.status = i.status; return {productSet: {product: {id: 'p', variants: {nodes: [{id: x.id, inventoryItem: {id: x.item}}]}}, userErrors: []}}; } };
   const cp = x => JSON.parse(JSON.stringify(x)), db = {state: async () => ({...st}), setState: async s => Object.assign(st, s), links: async () => cp(Object.values(L)), linkAll: async a => { shop.saves++; if (shop.linkFail) { shop.linkFail = 0; throw new Error('timed out'); } for (const l of a) L[l.product_id] = cp(l); }, load: async () => cp(R), putAll: async a => { shop.saves++; for (const r of a) R[r.col][r.id] = cp(r.doc); }, remove: async (c, id) => { delete R[c][id]; }};
-  const now = () => new Date(Date.UTC(2026, 11, 1, 20, t++)); return {shop, R, L, addV, on: id => Core.compute(R).stock.get(id)?.on, run: () => runSync(gql, db, now), check: () => checkShop(gql, now), past: () => pastSales(gql, db, null, 8, now)};
+  const now = () => new Date(Date.UTC(2026, 11, 1, 20, t++)); return {shop, R, L, addV, on: id => Core.compute(R).stock.get(id)?.on, run: () => runSync(gql, db, now), check: () => checkShop(gql, now), past: () => pastSales(gql, db, null, 8, now), market: (get, at, budget) => runMarket(get, db, () => new Date(at), budget)};
 }
 const order = (id, vid, qty, price, o = {}) => ({id: 'gid://shopify/Order/' + id, name: '#' + id, createdAt: '2026-12-02T03:00:00Z', updatedAt: '2026-12-02T03:00:00Z', processedAt: '2026-12-02T03:00:00Z', sourceName: 'web', displayFinancialStatus: 'PAID', netPaymentSet: M(qty * price * 1.08), currentTotalPriceSet: M(qty * price * 1.08), currentTotalTaxSet: M(qty * price * .08), lineItems: {nodes: [{id: 'li' + id, name: 'x', currentQuantity: qty, variant: {id: 'gid://shopify/ProductVariant/' + vid}, discountedUnitPriceAfterAllDiscountsSet: M(price)}]}, refunds: [], transactions: [{kind: 'SALE', status: 'SUCCESS', gateway: 'shopify_payments', amountSet: M(qty * price * 1.08), fees: [{amount: {amount: '3'}}]}], ...o});
 
@@ -75,4 +76,23 @@ test('past sales count as sales but never touch stock', async () => {
   const c = Core.compute(w.R), s = c.sales.get('sh-5'); A.deepEqual([w.on('sv-1'), w.on('sv-2')], [10, 4]); A.equal(s.units, 2); A.equal(s.cogs, 200); A.equal(c.stock.get('sv-1').sold, 2);
   A.equal(c.stock.get('sv-1').oldest, '2026-11-19'); A.equal(c.stock.get('sv-2').oldest, w.R.settings.history.from); // since it last sold; since records begin
   const calls = w.shop.calls.length; await w.run(); A.equal(w.shop.calls.slice(calls).some(x => /Adjust|Cost|Create|Activate/.test(x)), false); A.equal(w.on('sv-1'), 10); A.equal(w.shop.v[1].q, 10);
+});
+test('an approved price reaches Shopify once, and never overwrites a newer one', async () => {
+  const w = world(); w.addV(1, 'Japanese Pokemon 151 Booster Box', 'A1', 150, 3); w.addV(2, 'Other Box', 'A2', 90, 3); await w.run(); const P = w.R.products, count = () => w.shop.calls.filter(x => x === 'DtPrice').length;
+  P['sv-1'].want = {price: 129.99, from: 150}; P['sv-2'].want = {price: 80, from: 90}; w.shop.v[2].price = '95.00'; const g = await w.run(); await w.run();
+  A.equal(w.shop.v[1].price, '129.99'); A.equal(P['sv-1'].price, 129.99); A.equal(P['sv-1'].want, undefined); A.equal(count(), 1); A.equal(g.prices, 1);
+  A.equal(w.shop.v[2].price, '95.00'); A.equal(P['sv-2'].price, 95); A.equal(P['sv-2'].want, undefined); A.equal(P['sv-2'].wantOff.price, 80);
+  // Approved again with a different number while the first was being sent: the second still goes out next time.
+  P['sv-1'].want = {price: 120, from: 129.99}; w.shop.during = op => { if (op === 'DtPrice') { P['sv-1'].want = {price: 110, from: 129.99}; w.shop.during = null; } }; await w.run(); A.equal(w.shop.v[1].price, '120.00'); await w.run(); A.equal(w.shop.v[1].price, '110.00'); A.equal(P['sv-1'].want, undefined);
+});
+test('market prices: matched once, refreshed daily, never fetched twice in a day', async () => {
+  const w = world(); w.addV(1, 'Pikachu #173/165 - 151 - Near Mint / Holofoil', 'S1', 83, 1); w.addV(2, 'English Pokemon TCG Lost Origin Booster Bundle', 'S2', 199.99, 2); w.addV(3, 'Japanese Poke Pack Bundle (14 Packs)', 'S3', 60, 9); await w.run();
+  for (const p of Object.values(w.R.products)) p.game = 'Pokémon'; let feed = 'day1', price = 52, hits = [];
+  const num = v => [{name: 'Number', value: v}], get = async f => { hits.push(f); if (f === 'last-updated.txt') return feed; const r = {'tcgplayer/3/groups': [{groupId: 10, name: 'SV: Scarlet & Violet 151'}, {groupId: 11, name: 'SWSH11: Lost Origin'}], 'tcgplayer/3/10/products': [{productId: 1, name: 'Pikachu - 173/165', extendedData: num('173/165')}, {productId: 2, name: 'Pikachu - 25/165', extendedData: num('025/165')}], 'tcgplayer/3/11/products': [{productId: 3, name: 'Lost Origin Booster Bundle', extendedData: []}, {productId: 4, name: 'Lost Origin Booster Box', extendedData: []}], 'tcgplayer/3/10/prices': [{productId: 1, subTypeName: 'Holofoil', marketPrice: price, lowPrice: 42}], 'tcgplayer/3/11/prices': [{productId: 3, subTypeName: 'Normal', marketPrice: 194, lowPrice: 191}]}[f]; return r ? {results: r} : null; };
+  let g = await w.market(get, '2026-12-23T21:00:00Z', 2); A.ok(g.left > 0); g = await w.market(get, '2026-12-23T21:10:00Z'); A.equal(g.left, 0); A.equal(g.linked, 2); A.equal(w.R.settings.market.links['sv-3'], undefined);
+  const see = id => Market.review(w.R.products[id], w.R.settings.market.links); A.deepEqual([see('sv-1').state, see('sv-1').to, see('sv-2').state, see('sv-3').why], ['high', 52, 'ok', 'bundle']);
+  hits = []; await w.market(get, '2026-12-23T23:00:00Z'); A.deepEqual(hits, []); feed = 'day2'; price = 110; await w.market(get, '2026-12-24T21:00:00Z'); A.deepEqual(hits, ['last-updated.txt', 'tcgplayer/3/10/prices', 'tcgplayer/3/11/prices']);
+  A.equal(see('sv-1').state, 'low'); A.equal(see('sv-1').to, 110); A.deepEqual(w.R.settings.market.links['sv-1'].h.map(x => x[1]), [52, 110]);
+  hits = []; w.R.products['sv-2'].mkt = {url: 'https://www.tcgplayer.com/product/4/pokemon-swsh11-lost-origin-lost-origin-booster-box'}; await w.market(get, '2026-12-24T22:00:00Z'); A.equal(w.R.settings.market.links['sv-2'].i, 4); // a pasted link is looked up right away
+  w.R.settings.marketJob = {}; feed = 'day3'; const g2 = await w.market(async f => { if (f !== 'last-updated.txt') throw new Error('503'); return feed; }, '2026-12-25T21:00:00Z'); A.equal(g2.error, '503'); A.equal(w.R.settings.market.links['sv-1'].m, 110); A.ok(w.R.settings.marketJob.groups.length); // an outage keeps yesterday's prices and tries again
 });

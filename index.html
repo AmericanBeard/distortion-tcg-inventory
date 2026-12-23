@@ -74,6 +74,7 @@
       </div>
       <div class="herocol">
       <div class="chartbox costcard" id="costCard" hidden></div>
+      <div class="chartbox costcard" id="priceCard" hidden></div>
       <div class="chartbox" id="pnlBox">
         <h3 class="pnlh">Profit and loss <span class="mute" id="chartcap"></span></h3>
         <div class="pnl" id="pnl"></div>
@@ -277,6 +278,18 @@
   <div class="more" id="costMore"></div>
 </form></dialog>
 
+<!-- price check -->
+<dialog id="priceDlg" class="xwide" aria-labelledby="priceTitle"><form method="dialog" onsubmit="return false">
+  <div class="dh"><h3 id="priceTitle">Price check</h3><button class="x" type="button" data-close aria-label="Close">×</button></div>
+  <p id="priceSum" style="font-size:15px"></p>
+  <div class="cfilt"><input id="pr_q" type="search" placeholder="Search these items" aria-label="Search these items"><select id="pr_show" aria-label="Show"><option value="low"></option><option value="high"></option><option value="check"></option><option value="wait"></option><option value="ok"></option><option value="kept"></option><option value="none"></option></select><select id="pr_type" aria-label="Type"></select></div>
+  <details id="prRules"><summary>When to flag a price</summary><div class="prules">
+    <label>Too high when over market by<span class="unit"><input id="pr_hi" type="number" min="1" max="500" step="1" inputmode="numeric"> %</span></label><label>Too low when under market by<span class="unit"><input id="pr_lo" type="number" min="1" max="90" step="1" inputmode="numeric"> %</span></label><label>Ignore gaps smaller than<span class="unit">$ <input id="pr_gap" type="number" min="0" step="0.5" inputmode="decimal"></span></label><label>Suggest a price at<span class="unit"><input id="pr_aim" type="number" min="50" max="200" step="1" inputmode="numeric"> % of market</span></label></div></details>
+  <div class="cbulk" id="prBulk"><label class="toggle"><input type="checkbox" id="prAll"> <span id="prAllL"></span></label><button class="btn pri" type="button" id="prGo" hidden></button></div>
+  <div id="priceRows"></div>
+  <div class="more" id="priceMore"></div>
+</form></dialog>
+
 <!-- shipping label -->
 <dialog id="shipDlg" aria-labelledby="shipTitle"><form id="shipForm" method="dialog">
   <div class="dh"><h3 id="shipTitle">Shipping label</h3><button class="x" type="button" data-close aria-label="Close">×</button></div>
@@ -406,6 +419,6 @@
 <div id="toast" role="status"><span id="toastMsg"></span><button type="button" id="toastBtn" hidden>Undo</button></div>
 <div id="print" aria-hidden="true"></div>
 
-<script src="config.js"></script><script src="barcode.js"></script><script src="core.js"></script><script src="parse.js"></script><script src="store.js"></script><script src="app.js"></script><script src="invoice.js"></script><script src="counter.js"></script><script src="costs.js"></script><script src="boot.js"></script>
+<script src="config.js"></script><script src="barcode.js"></script><script src="core.js"></script><script src="parse.js"></script><script src="market.js"></script><script src="store.js"></script><script src="app.js"></script><script src="invoice.js"></script><script src="counter.js"></script><script src="costs.js"></script><script src="prices.js"></script><script src="boot.js"></script>
 </body>
 </html>

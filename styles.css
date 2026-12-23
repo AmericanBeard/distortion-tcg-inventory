@@ -495,3 +495,16 @@ body.no-sellers #sellers{display:none}
 .slist li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.slist li.mute{display:block}
 .rk{color:var(--mute)}.slk{background:none;border:0;padding:0;text-align:left;font-weight:600;line-height:1.35}.slk:hover{text-decoration:underline}.slk small{display:block;font-weight:400;color:var(--mute);font-size:13px}
 @media(max-width:860px){.sellers{grid-template-columns:minmax(0,1fr)}}
+
+/* price check */
+body.no-prices #priceCard{display:none}
+#priceCard .cctop+small{display:block;margin-top:10px}
+#priceDlg .cfilt select{max-width:240px}#priceDlg .toggle{margin:0}
+#prRules summary{cursor:pointer;font-size:15px;padding:10px 0;color:var(--mute)}.prules{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:end;padding-bottom:12px}.prules label{margin:0;font-size:14px}.unit{display:flex;align-items:center;gap:6px;white-space:nowrap}.unit input{width:84px}
+.prow{display:grid;grid-template-columns:24px minmax(0,1fr) 170px 250px;gap:8px 14px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+.psel{width:20px;height:20px;margin:0}.psel:disabled{visibility:hidden}
+.pnum span,.pnum small,.pact>small{display:block}.pnum span{font-size:15px}.pnum small,.pact>small{font-size:13px;margin-top:2px}.pnum a{color:inherit}
+.pdo{display:flex;align-items:center;gap:8px;justify-content:space-between}.pdo .cdol{flex:1;min-width:0}.pin{width:100%;padding-left:26px!important}
+.pmore{display:flex;gap:16px;margin-top:4px}.tlink{background:none;border:0;padding:6px 0;font-size:13px;color:var(--mute);text-decoration:underline;text-underline-offset:3px}.tlink:hover{color:var(--ink)}
+.pvers{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px}.pvers>b{width:100%}.pvers .btn{white-space:normal;text-align:left}.plink{display:flex;gap:8px;flex:1 1 280px;max-width:420px}.plink input{min-width:0;flex:1}.plink .btn{flex:none}
+@media(max-width:700px){#priceDlg .cfilt select{max-width:none;min-width:0}.prules{grid-template-columns:repeat(2,minmax(0,1fr))}.prow{grid-template-columns:24px minmax(0,1fr) minmax(0,1.35fr)}.prow .ttl{grid-column:2/-1}.pnum,.pact{grid-column:2/-1}.pnum{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline}.pnum small{margin:0}}
