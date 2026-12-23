@@ -166,7 +166,7 @@ function openItem(p) {
 function hist(id) {
   const out = []; for (const p of vals('purchases')) { const L = landed(p); (p.lines || []).forEach((l, i) => { if (l.pid !== id) return; const g = Core.gotUnits(p, l); if (g) out.push({date: gotDate(p), t: 'Bought from ' + (p.supplier || 'a customer'), q: g, m: L.lines[i].each, cost: true}); }); }
   for (const s of vals('sales')) for (const l of s.lines || []) if (l.pid === id && n(l.qty)) out.push({date: s.date, t: 'Sold, ' + (s.channel || 'other'), q: -n(l.qty), m: n(l.price)});
-  for (const a of vals('adjusts')) { if (a.kind === 'break') { if (a.from === id) out.push({date: a.date, t: 'Opened into ' + (V.products[a.to]?.title || 'something else'), q: -n(a.qty)}); if (a.to === id) out.push({date: a.date, t: 'From opening ' + (V.products[a.from]?.title || 'something'), q: n(a.toQty), cost: true}); } else if (a.pid === id) out.push({date: a.date, t: a.why || (a.kind === 'opening' ? 'Starting count' : 'Count corrected'), q: n(a.qty), cost: a.cost != null}); }
+  for (const a of vals('adjusts')) { if (a.kind === 'break') { if (a.from === id) out.push({date: a.date, t: 'Opened into ' + (V.products[a.to]?.title || 'something else'), q: -n(a.qty)}); if (a.to === id) out.push({date: a.date, t: 'From opening ' + (V.products[a.from]?.title || 'something'), q: n(a.toQty), cost: true}); } else if (a.pid === id) out.push({date: a.date, t: a.why || (a.kind === 'opening' ? 'Starting count' : 'Count corrected'), q: n(a.qty), cost: a.cost != null && !a.shopify}); }
   return out.sort((a, b) => String(b.date).localeCompare(a.date));
 }
 $('#f_type').onchange = () => { touchedCat = true; showTypeFields(); }; $('#f_game').onchange = $('#f_lang').onchange = () => touchedCat = true;

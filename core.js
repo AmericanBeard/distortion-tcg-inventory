@@ -49,7 +49,8 @@ function compute(d) {
   }
   for (const a of val('adjusts')) {
     if (a.kind === 'break') ev.push({k: 1, date: a.date, at: a.createdAt, a});
-    else ev.push({k: a.kind === 'opening' ? 0 : 1.5, date: a.date, at: a.createdAt, pid: a.pid, q: n(a.qty), unit: a.cost == null || a.cost === '' ? null : n(a.cost), adj: true});
+    else { const own = a.shopify && a.kind === 'opening' ? P[a.pid]?.cost : null, c = own != null && own !== '' ? own : a.cost; // stock copied from Shopify follows the cost on the item, so a wrong one can be corrected
+      ev.push({k: a.kind === 'opening' ? 0 : 1.5, date: a.date, at: a.createdAt, pid: a.pid, q: n(a.qty), unit: c == null || c === '' ? null : n(c), adj: true}); }
   }
   for (const s of val('sales')) ev.push({k: 2, date: s.date, at: s.createdAt, s});
   const st = new Map(), sales = new Map(), firstCost = new Map();

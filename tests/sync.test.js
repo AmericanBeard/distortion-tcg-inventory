@@ -54,3 +54,11 @@ test('a big store imports in a few saves, survives an interruption, and sends no
   w.shop.saves = 0; const g = await w.run(); A.equal(g.linked, 1059); A.ok(w.shop.saves < 6); A.equal(Object.keys(w.R.products).length, 1059); for (let i = 1; i <= 1059; i++) A.equal(w.on('sv-' + i) || 0, w.shop.v[i].q);
   w.shop.saves = 0; await w.run(); A.equal(w.shop.saves, 0); A.equal(w.shop.calls.some(c => ['DtAdjust', 'DtActivate', 'DtCost', 'DtCreate'].includes(c)), false);
 });
+test('typed costs reach Shopify once, estimates stay here, and a copied cost can be corrected', async () => {
+  const w = world(); w.addV(1, 'Typed', 'A1', 50, 5); w.addV(2, 'Guess', 'A2', 50, 5); w.addV(3, 'Copied', 'A3', 50, 5, {cost: 20}); w.addV(4, 'Sold out', 'A4', 50, 0); w.addV(5, 'Untouched', 'A5', 50, 5, {cost: 11}); w.addV(6, 'No cost', 'A6', 50, 5); await w.run(); const c = i => w.shop.v[i].cost, P = w.R.products;
+  A.equal(w.shop.calls.includes('DtCost'), false);
+  P['sv-1'].cost = 12.5; Object.assign(P['sv-2'], {cost: 30, costEst: true}); P['sv-3'].cost = 22; P['sv-4'].cost = 7; const g = await w.run(); A.equal(g.costs, 3); A.deepEqual([1, 2, 3, 4, 5, 6].map(c), ['12.50', undefined, '22.00', '7.00', 11, undefined]);
+  A.equal(Core.compute(w.R).stock.get('sv-3').avg, 22); A.equal((await w.run()).costs, 0); delete P['sv-2'].costEst; await w.run(); A.equal(c(2), '30.00'); A.deepEqual([1, 2, 3, 4].map(i => w.shop.v[i].q), [5, 5, 5, 0]);
+  P.n = {id: 'n', sku: 'N', title: 'New guess', price: 9, cost: 4, costEst: true}; w.R.adjusts.n = {id: 'n', kind: 'opening', pid: 'n', qty: 1, date: '2026-12-02'}; await w.run(); await w.run(); A.equal(Object.values(w.shop.v).find(v => v.sku === 'N').cost, undefined);
+});
+test('many typed costs go over several syncs', async () => { const w = world(); for (let i = 1; i <= 70; i++) w.addV(i, 'C' + i, 'S' + i, 5, 1); await w.run(); for (let i = 1; i <= 70; i++) w.R.products['sv-' + i].cost = 2; A.equal((await w.run()).costs, 60); A.equal((await w.run()).costs, 10); A.equal((await w.run()).costs, 0); });

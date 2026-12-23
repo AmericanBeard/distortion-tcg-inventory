@@ -51,7 +51,8 @@ function compute(d) {
   }
   for (const a of val('adjusts')) {
     if (a.kind === 'break') ev.push({k: 1, date: a.date, at: a.createdAt, a});
-    else ev.push({k: a.kind === 'opening' ? 0 : 1.5, date: a.date, at: a.createdAt, pid: a.pid, q: n(a.qty), unit: a.cost == null || a.cost === '' ? null : n(a.cost), adj: true});
+    else { const own = a.shopify && a.kind === 'opening' ? P[a.pid]?.cost : null, c = own != null && own !== '' ? own : a.cost; // stock copied from Shopify follows the cost on the item, so a wrong one can be corrected
+      ev.push({k: a.kind === 'opening' ? 0 : 1.5, date: a.date, at: a.createdAt, pid: a.pid, q: n(a.qty), unit: c == null || c === '' ? null : n(c), adj: true}); }
   }
   for (const s of val('sales')) ev.push({k: 2, date: s.date, at: s.createdAt, s});
   const st = new Map(), sales = new Map(), firstCost = new Map();
@@ -430,25 +431,26 @@ async function runSync(gql, db, now = () => new Date()) {
     after = pg.pageInfo.hasNextPage ? pg.pageInfo.endCursor : null; } while (after);
   await flush(); await db.setState({started_at: start, orders_at: top});
 
+  // Costs are kept here and copied to Shopify: what was paid on average, or the cost typed on the item. Estimates stay here.
+  const exact = p => { const c = p.costEst ? null : stock.get(p.id)?.avg ?? p.cost; return c == null || c === '' ? null : Core.r2(c); };
   // 3. New items, as drafts so nothing goes on the website until someone approves it.
   const net = Core.localNet(D), stock = Core.compute(D).stock;
   if (D.settings.main?.draft !== false) for (const p of Object.values(D.products)) {
     if (log.drafts >= 25) break; if (links.has(p.id) || p.noShop || !((net[p.id] || 0) > 0)) continue;
-    try { const avg = stock.get(p.id)?.avg, r = (await gql(Q.create, {input: {title: p.title + (p.type === 'Single' && p.cond ? ' [' + p.cond + ']' : ''), status: 'DRAFT', productType: p.type || undefined, vendor: p.game || undefined, tags: [TAG, p.game, p.lang, p.type].filter(Boolean), productOptions: [{name: 'Title', values: [{name: 'Default Title'}]}], variants: [{optionValues: [{optionName: 'Title', name: 'Default Title'}], price: Core.n(p.price).toFixed(2), sku: p.sku, inventoryItem: plain({tracked: true, cost: avg != null ? avg.toFixed(2) : null})}]}})).productSet; oops(r.userErrors);
+    try { const avg = exact(p), r = (await gql(Q.create, {input: {title: p.title + (p.type === 'Single' && p.cond ? ' [' + p.cond + ']' : ''), status: 'DRAFT', productType: p.type || undefined, vendor: p.game || undefined, tags: [TAG, p.game, p.lang, p.type].filter(Boolean), productOptions: [{name: 'Title', values: [{name: 'Default Title'}]}], variants: [{optionValues: [{optionName: 'Title', name: 'Default Title'}], price: Core.n(p.price).toFixed(2), sku: p.sku, inventoryItem: plain({tracked: true, cost: avg != null ? avg.toFixed(2) : null})}]}})).productSet; oops(r.userErrors);
       const v = r.product.variants.nodes[0]; await link({product_id: p.id, variant_id: v.id, inventory_item_id: v.inventoryItem.id, pushed: 0, seq: 0, pending: null, cost: avg != null ? Core.r2(avg) : null, gone: false}); onShopify.set(p.id, {q: null, tracked: true, v: null}); log.drafts++; }
     catch (e) { log.problems.push(p.title + ': ' + e.message); }
   }
 
   // 4. Stock changes made here. The target is written down before the call and each step has its own key, so a crash
   //    halfway is finished on the next run and never applied twice.
-  const bought = new Set(Object.values(D.purchases).flatMap(p => (p.lines || []).map(l => l.pid)));
   for (let l of [...links.values()]) {
     const s = onShopify.get(l.product_id); if (l.gone || !s) continue; const p = D.products[l.product_id]; if (!p) continue; let q = s.q;
     try {
       for (const want of [l.pending, net[l.product_id] || 0]) { if (want == null || want === l.pushed || !s.tracked) { if (want != null && want === l.pushed && l.pending != null) await link(l = {...l, pending: null}); continue; }
         await link(l = {...l, pending: want}); const key = 'dt-' + l.product_id + '-' + l.seq; if (q == null) { oops((await gql(Q.activate, {item: l.inventory_item_id, loc, key: key + '-on'})).inventoryActivate.userErrors); q = 0; }
         oops((await gql(Q.adjust, {key, input: {reason: 'correction', name: 'available', changes: [{inventoryItemId: l.inventory_item_id, locationId: loc, delta: want - l.pushed, changeFromQuantity: null}]}})).inventoryAdjustQuantities.userErrors); q += want - l.pushed; await link(l = {...l, pushed: want, pending: null, seq: l.seq + 1}); log.stock++; }
-      const avg = stock.get(p.id)?.avg, c = avg != null ? Core.r2(avg) : null; if (c != null && bought.has(p.id) && Math.abs(c - Core.n(l.cost)) > .004 && log.costs < 60) { oops((await gql(Q.cost, {id: l.inventory_item_id, input: {cost: c.toFixed(2)}})).inventoryItemUpdate.userErrors); await link(l = {...l, cost: c}); log.costs++; }
+      const c = exact(p); if (c != null && (l.cost == null || Math.abs(c - Core.n(l.cost)) > .004) && log.costs < 60) { oops((await gql(Q.cost, {id: l.inventory_item_id, input: {cost: c.toFixed(2)}})).inventoryItemUpdate.userErrors); await link(l = {...l, cost: c}); log.costs++; }
     } catch (e) { log.problems.push(p.title + ': ' + e.message); }
     // Prices belong to Shopify once an item is linked.
     const upd = {...p, shop: plain({variant: num(l.variant_id), qty: s.tracked ? q : null, synced: true})}; if (s.v) { upd.price = Core.n(s.v.price) || p.price; upd.img = s.v.product.featuredMedia?.preview?.image?.url || p.img; if (!p.barcode && s.v.barcode) upd.barcode = s.v.barcode; } await put('products', p.id, upd);
@@ -466,7 +468,7 @@ if (typeof Deno !== 'undefined') {
     return async (query, variables) => { for (let i = 0; ; i++) { const r = await fetch('https://' + shop + '/admin/api/' + API + '/graphql.json', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Shopify-Access-Token': access_token}, body: JSON.stringify({query, variables})}), j = await r.json().catch(() => ({})); const slow = r.status === 429 || j.errors?.[0]?.extensions?.code === 'THROTTLED'; if (slow && i < 6) { await sleep(1500 * (i + 1)); continue; } if (!r.ok || j.errors) throw new Error('Shopify: ' + (j.errors?.[0]?.message || j.errors || r.status)); return j.data; } };
   }
   Deno.serve(async req => {
-    if (req.method === 'OPTIONS') return new Response('ok', {headers: CORS}); if (req.method !== 'POST') return say({error: 'POST only', version: 5}, 405);
+    if (req.method === 'OPTIONS') return new Response('ok', {headers: CORS}); if (req.method !== 'POST') return say({error: 'POST only', version: 6}, 405);
     const {createClient} = await import('npm:@supabase/supabase-js@2'), sb = createClient(env('SUPABASE_URL'), secret(), {auth: {persistSession: false}}), ck = req.headers.get('x-cron-key');
     if (!(ck && (await sb.rpc('cron_ok', {k: ck})).data === true)) { const {data} = await sb.auth.getUser((req.headers.get('authorization') || '').replace(/^Bearer /i, '')), em = data?.user?.email?.toLowerCase(); const m = em && await sb.from('members').select('email').eq('email', em).maybeSingle(); if (!m?.data) return say({error: 'Sign in first'}, 401); }
     if ((await req.json().catch(() => ({})))?.check) { try { return say(await checkShop(await shopify())); } catch (e) { return say({error: String(e.message || e)}, 500); } }
