@@ -152,7 +152,7 @@
     <h3 style="margin-top:28px" id="wayh">On the way</h3>
     <div class="tcards" id="way"></div>
     <div class="bar2" style="margin-top:28px"><h3>Everything you’ve bought</h3><div class="seg" id="pfilters"><button type="button" data-pf="all">All</button><button type="button" data-pf="supplier">Suppliers</button><button type="button" data-pf="counter">Customers</button></div></div>
-    <div class="tablewrap"><table class="stack" id="ptbl"><thead><tr><th>Date</th><th>From</th><th class="r">Units</th><th class="r">Goods</th><th class="r">Freight and duty</th><th class="r">Total cost</th><th>Status</th><th class="r">Actions</th></tr></thead><tbody id="pbody"></tbody></table></div>
+    <div class="tablewrap"><table class="stack" id="ptbl"><thead><tr><th>Date</th><th>From</th><th class="r">Units</th><th class="r">Goods</th><th class="r">Shipping and import taxes</th><th class="r">Total cost</th><th>Status</th><th class="r">Actions</th></tr></thead><tbody id="pbody"></tbody></table></div>
     <div class="more" id="pmore"></div>
   </div>
 </section>
@@ -242,11 +242,11 @@
       <label>Tracking number<input id="v_track" autocomplete="off" placeholder="FedEx number"></label>
       <label>Currency<select id="v_cur"><option value="USD">US dollars</option><option value="JPY">Japanese yen</option><option value="CNY">Chinese yuan</option><option value="EUR">Euros</option></select></label>
       <label id="v_fxW"><span id="v_fxL">Exchange rate</span><input id="v_fx" type="number" step="any" min="0" inputmode="decimal"></label>
-      <label><span id="v_shipL">Freight</span><input id="v_ship" type="number" step="any" min="0" inputmode="decimal" placeholder="0"></label>
+      <label><span id="v_shipL">Shipping</span><input id="v_ship" type="number" step="any" min="0" inputmode="decimal" placeholder="0"></label>
       <label><span id="v_othL">Other fees</span><input id="v_oth" type="number" step="any" min="0" inputmode="decimal" placeholder="0"></label>
       <label><span id="v_disL">Discount</span><input id="v_dis" type="number" step="any" min="0" inputmode="decimal" placeholder="0"></label>
-      <label>Import duty (US dollars)<input id="v_duty" type="number" step="any" min="0" inputmode="decimal" placeholder="0"></label>
-      <label>Share freight and duty<select id="v_split"><option value="value">By value</option><option value="qty">By quantity</option></select></label>
+      <label>Import taxes (US dollars)<input id="v_duty" type="number" step="any" min="0" inputmode="decimal" placeholder="0"></label>
+      <label>Split shipping and import taxes<select id="v_split"><option value="value">By value</option><option value="qty">By quantity</option></select></label>
     </div>
     <p class="mute" id="v_fxNote" style="font-size:14px"></p>
     <div class="isum" id="v_sum"></div>
