@@ -76,7 +76,8 @@ If **Sync now** works but nothing happens by itself, step 4 is the likely cause.
 - **Website and register sales:** come in with how they were paid. Refunds are followed.
 - **Stock changes made here** (check-ins, buys, counter sales, marketplace imports) are added to or taken off Shopify's count. It never overwrites Shopify's count.
 - **New in-stock items made here** become Shopify **drafts** tagged `dt-inventory`. Nothing goes live until you publish it. You can turn this off in Settings.
-- **Prices** of linked items are changed in Shopify, not here.
+- **Prices** of linked items live in Shopify. A price you approve in Price check, or type on an item, is sent there on the next sync. If someone changed it in Shopify first, theirs stays.
+- **Market prices** come from TCGCSV's free daily copy of TCGplayer, fetched once a day by the sync. They cover ungraded singles and sealed product, not slabs or your own pack bundles.
 - **Costs** are sent to Shopify for items you've bought through this app.
 
 ### Avoid counting a sale twice
