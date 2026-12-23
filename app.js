@@ -88,7 +88,7 @@ function renderSellers(s, e) {
   const box = $('#sellers'); box.hidden = !vals('sales').length; if (box.hidden) return;
   const inR = within(s, e), m = new Map(), hist = V.settings.history?.from;
   for (const x of vals('sales')) { if (!inR(x.date)) continue; const r = R.sales.get(x.id); (x.lines || []).forEach((l, i) => { if (!V.products[l.pid]) return; const y = m.get(l.pid) || {k: 0, rev: 0, p: 0}; y.k += n(l.qty); y.rev += r.lines[i].received; y.p += r.lines[i].profit; m.set(l.pid, y); }); }
-  const back = ymd(new Date(Math.min(s, addP(today(), 'day', -30))));
+  const back = ymd(new Date(Math.min(Math.max(s, addP(today(), 'day', -90)), addP(today(), 'day', -30)))); // 90 days on the shelf is long enough to judge
   const row = (p, k, big, small) => '<li><b class="rk num">' + (k + 1) + '</b><button type="button" class="slk" data-edit="' + esc(p.id) + '">' + esc(p.title) + '<small>' + small + '</small></button><b class="num">' + big + '</b></li>';
   const top = [...m].filter(x => x[1].k > 0).sort((a, b) => topBy === 'units' ? b[1].k - a[1].k || b[1].rev - a[1].rev : b[1].rev - a[1].rev).slice(0, 5);
   $('#topList').innerHTML = top.map(([id, y], k) => row(V.products[id], k, topBy === 'units' ? y.k.toLocaleString('en-US') + ' sold' : money0(y.rev), (topBy === 'units' ? money0(y.rev) + ' received' : y.k.toLocaleString('en-US') + ' sold') + (costOf(V.products[id]) == null ? ', needs a cost' : ', ' + money0(y.p) + ' profit') + ' · ' + stockOf(id).on.toLocaleString('en-US') + ' left')).join('') || '<li class="mute">No sales ' + NAMES[period][0] + ' yet.</li>';
