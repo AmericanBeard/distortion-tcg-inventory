@@ -1,0 +1,46 @@
+// The Shopify sync against a pretend store. Run with: node --test
+const test = require('node:test'), A = require('node:assert'); global.Core = require('../core.js'); global.Parse = require('../parse.js'); const {runSync} = require('../supabase/sync.src.js');
+const M = a => ({shopMoney: {amount: String(a)}});
+function world() {
+  const shop = {v: {}, orders: [], keys: new Set(), calls: [], failNext: null}, st = {id: 1}, L = {}, R = {products: {}, purchases: {}, sales: {}, adjusts: {}, supplies: {}, settings: {}}; let k = 100, t = 0;
+  const addV = (id, title, sku, price, q, x = {}) => shop.v[id] = {id: 'gid://shopify/ProductVariant/' + id, title: 'Default Title', sku, barcode: null, price: String(price), product: {title, productType: '', vendor: '', tags: x.tags || []}, item: 'gid://shopify/InventoryItem/' + id, q, cost: x.cost};
+  const gql = async (q, v) => { const op = q.match(/(?:query|mutation) (\w+)/)[1]; shop.calls.push(op);
+    if (op === 'DtLocation') return {location: {id: 'L1'}};
+    if (op === 'DtVariants') return {productVariants: {pageInfo: {}, nodes: Object.values(shop.v).map(x => ({...x, inventoryItem: {id: x.item, tracked: true, unitCost: x.cost ? {amount: String(x.cost)} : null, inventoryLevel: x.q == null ? null : {quantities: [{name: 'available', quantity: x.q}]}}}))}};
+    if (op === 'DtOrders') return {orders: {pageInfo: {}, nodes: shop.orders}};
+    if (op === 'DtAdjust') { const c = v.input.changes[0], x = Object.values(shop.v).find(y => y.item === c.inventoryItemId); if (!shop.keys.has(v.key)) { shop.keys.add(v.key); x.q += c.delta; } if (shop.failNext) { shop.failNext = null; throw new Error('connection lost'); } return {inventoryAdjustQuantities: {userErrors: []}}; }
+    if (op === 'DtActivate') { Object.values(shop.v).find(y => y.item === v.item).q = 0; return {inventoryActivate: {userErrors: []}}; }
+    if (op === 'DtCost') { Object.values(shop.v).find(y => y.item === v.id).cost = v.input.cost; return {inventoryItemUpdate: {userErrors: []}}; }
+    if (op === 'DtCreate') { const id = ++k, i = v.input, x = addV(id, i.title, i.variants[0].sku, i.variants[0].price, null, {tags: i.tags}); x.status = i.status; return {productSet: {product: {id: 'p', variants: {nodes: [{id: x.id, inventoryItem: {id: x.item}}]}}, userErrors: []}}; } };
+  const cp = x => JSON.parse(JSON.stringify(x)), db = {state: async () => ({...st}), setState: async s => Object.assign(st, s), links: async () => cp(Object.values(L)), link: async l => { L[l.product_id] = cp(l); }, load: async () => cp(R), put: async (c, id, d) => { R[c][id] = cp(d); }, remove: async (c, id) => { delete R[c][id]; }};
+  const now = () => new Date(Date.UTC(2026, 11, 1, 20, t++)); return {shop, R, L, addV, on: id => Core.compute(R).stock.get(id)?.on, run: () => runSync(gql, db, now)};
+}
+const order = (id, vid, qty, price, o = {}) => ({id: 'gid://shopify/Order/' + id, name: '#' + id, createdAt: '2026-12-02T03:00:00Z', updatedAt: '2026-12-02T03:00:00Z', processedAt: '2026-12-02T03:00:00Z', sourceName: 'web', displayFinancialStatus: 'PAID', netPaymentSet: M(qty * price * 1.08), currentTotalPriceSet: M(qty * price * 1.08), currentTotalTaxSet: M(qty * price * .08), lineItems: {nodes: [{id: 'li' + id, name: 'x', currentQuantity: qty, variant: {id: 'gid://shopify/ProductVariant/' + vid}, discountedUnitPriceAfterAllDiscountsSet: M(price)}]}, refunds: [], transactions: [{kind: 'SALE', status: 'SUCCESS', gateway: 'shopify_payments', amountSet: M(qty * price * 1.08), fees: [{amount: {amount: '3'}}]}], ...o});
+
+test('first run copies the store; orders and local changes each move stock once', async () => {
+  const w = world(); w.addV(1, 'Japanese Pokemon TCG 151 Booster Box', 'A1', 150, 10, {cost: 90}); await w.run();
+  A.equal(w.on('sv-1'), 10); A.equal(w.R.products['sv-1'].type, 'Booster box'); A.equal(w.shop.calls.includes('DtAdjust'), false);
+  w.shop.v[1].q = 8; w.shop.orders = [order(5, 1, 2, 100)]; await w.run(); await w.run(); // sold on the website
+  A.equal(w.on('sv-1'), 8); A.equal(w.shop.v[1].q, 8); const s = w.R.sales['sh-5']; A.equal(s.payout, 197); A.equal(s.date, '2026-12-01'); A.equal(s.channel, 'Website');
+  w.R.purchases.p = {id: 'p', status: 'received', date: '2026-12-03', lines: [{pid: 'sv-1', qty: 12, unit: 100}]}; await w.run(); await w.run(); // a shipment arrived
+  A.equal(w.shop.v[1].q, 20); A.equal(w.on('sv-1'), 20); A.equal(Number(w.shop.v[1].cost), 96); A.equal(w.R.products['sv-1'].shop.qty, 20);
+  w.R.sales.e = {id: 'e', date: '2026-12-03', channel: 'eBay', lines: [{pid: 'sv-1', qty: 3, price: 150}]}; await w.run(); A.equal(w.shop.v[1].q, 17);
+  delete w.R.sales.e; await w.run(); A.equal(w.shop.v[1].q, 20); w.R.sales.e = {id: 'e', date: '2026-12-03', lines: [{pid: 'sv-1', qty: 3, price: 150}]}; await w.run(); A.equal(w.shop.v[1].q, 17); // undone and redone
+});
+test('a dropped connection never applies stock twice, even if more changed meanwhile', async () => {
+  const w = world(); w.addV(1, 'Box', 'A1', 10, 5); await w.run(); w.R.adjusts.a = {id: 'a', kind: 'count', pid: 'sv-1', qty: 2, date: '2026-12-02'}; w.shop.failNext = true; const g = await w.run(); A.equal(g.problems.length, 1); A.equal(w.shop.v[1].q, 7);
+  w.R.adjusts.b = {id: 'b', kind: 'count', pid: 'sv-1', qty: 1, date: '2026-12-02'}; await w.run(); A.equal(w.shop.v[1].q, 8); A.equal(w.on('sv-1'), 8);
+});
+test('new items become drafts with their stock, once', async () => {
+  const w = world(); await w.run(); w.R.products.n = {id: 'n', sku: 'DT-9', title: 'Mew ex 205/165', type: 'Single', cond: 'NM', price: 50}; w.R.purchases.p = {id: 'p', status: 'received', date: '2026-12-02', lines: [{pid: 'n', qty: 2, unit: 30}]};
+  await w.run(); await w.run(); const v = Object.values(w.shop.v); A.equal(v.length, 1); A.equal(v[0].status, 'DRAFT'); A.equal(v[0].q, 2); A.equal(w.on('n'), 2);
+});
+test('an item already here with the same SKU links up, and Shopify’s count wins', async () => {
+  const w = world(); w.R.products.m = {id: 'm', sku: 'A1', title: 'Box'}; w.R.adjusts.o = {id: 'o', kind: 'opening', pid: 'm', qty: 4, date: '2026-11-01'}; w.addV(1, 'Box', 'a1', 10, 6); await w.run(); A.equal(w.on('m'), 6); A.equal(w.shop.v[1].q, 6); A.equal(Object.keys(w.R.products).length, 1);
+});
+test('refunds: restocked goes back on the shelf, not restocked stays gone', async () => {
+  const w = world(); w.addV(1, 'Box', 'A1', 100, 10); await w.run(); const li = {currentQuantity: 0}; w.shop.v[1].q = 9;
+  const back = restocked => { const o = order(7, 1, 0, 100, {netPaymentSet: M(0), currentTotalTaxSet: M(0), refunds: [{refundLineItems: {nodes: [{quantity: 1, restocked, lineItem: {id: 'li7'}}]}}]}); return [o]; };
+  w.shop.orders = back(false); await w.run(); A.equal(w.on('sv-1'), 9); w.shop.v[1].q = 10; w.shop.orders = back(true); await w.run(); A.equal(w.on('sv-1'), 10); A.equal(w.shop.v[1].q, 10);
+});
+test('register sales keep how they were paid', async () => { const w = world(); w.addV(1, 'Box', 'A1', 100, 10); await w.run(); w.shop.orders = [order(8, 1, 1, 100, {sourceName: 'pos', transactions: [{kind: 'SALE', status: 'SUCCESS', gateway: 'cash', amountSet: M(108), fees: []}]})]; await w.run(); const s = w.R.sales['sh-8']; A.equal(s.channel, 'In store'); A.deepEqual(s.pay, {cash: 108}); A.equal(s.payout, 100); });

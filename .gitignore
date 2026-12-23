@@ -1,0 +1,10 @@
+# Business data and secrets never belong in the public repository
+distortion-tcg-backup-*.json
+distortion-tcg-*.xlsx
+*.csv
+*.pdf
+.env*
+/data/
+/invoices/
+.DS_Store
+Thumbs.db
