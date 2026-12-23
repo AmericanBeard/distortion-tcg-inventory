@@ -34,6 +34,11 @@ test('categories from titles', () => {
   A.equal(c('[No Shrink] Japanese Pokemon TCG Booster Box').note, 'No shrink');
   A.equal(c('One Piece Card Game Gift Collection Heroines Edition GC-2026').game, 'One Piece');
 });
+test('categories from real store titles', () => {
+  const c = t => { const x = P.categorize(t); return [x.game, x.type]; }, K = 'Pokémon';
+  for (const [t, g, y] of [['Charizard V #SWSH050/307 - SWSH Black Star Promos - Near Mint', K, 'Single'], ["Rocket's Zapdos #15/25 - Celebrations: Classic Collection - Near Mint / Holofoil", K, 'Single'], ['Psyduck #7 - Mega Evolution Black Star Promos - Near Mint / Holofoil', K, 'Single'], ['English Twilight Masquerade Sleeved Booster Pack', K, 'Booster pack'], ['MTG: Spider-Man Sleeved Play Booster Pack', 'Magic: The Gathering', 'Booster pack'], ['English Pokemon TCG Black Bolt Binder Collection', K, 'Collection box'], ["My Little Pony TCG: Hearth's Warming Eve Trading Cards - 10-Pack Gift Bundle (With Sleeves)", 'My Little Pony', 'Bundle'], ['Riftbound: League of Legends Sleeves - Ahri', 'Riftbound', 'Supplies'], ['English Booster Pack Acrylic Display Case with Magnetic Lid', undefined, 'Supplies'], ['Riftbound Origins Jynx Champion Deck', 'Riftbound', 'Starter deck'], ['Ascended Heroes Tin - Mega Emboar Ex', K, 'Tin'], ['Weiss Schwarz: Sword Art Online Extra Booster Box (Sealed Case)', 'Weiss Schwarz', 'Case'], ['2024 One Piece Eb01 Extra Booster -memorial Collection- Cavendish #012 PSA 10', 'One Piece', 'Slab'], ['English Frieren: Beyond Journeys End Reprint Booster Box', undefined, 'Booster box']]) A.deepEqual(c(t), [g, y], t);
+  const l = P.categorize('Shuckle #HGSS15/25 - HGSS Black Star Promos - Lightly Played / Holofoil'); A.deepEqual([l.cond, l.num], ['LP', 'HGSS15/25']);
+});
 test('spreadsheet invoice', () => {
   const o = P.extract(P.gridRows([['Tokyo Cards Co., Ltd.'], ['Invoice No.', 'TC-20261201'], ['Date', '2026/12/01'], [], ['No', 'Product Name', 'Qty', 'Unit Price (JPY)', 'Amount (JPY)'],
     [1, 'Pokemon SV8a Terastal Festival ex Booster Box', 20, 9800, 196000], [2, 'One Piece OP-09 Booster Box', 24, 5200, 124800], ['', '', '', 'Subtotal', 320800], ['', '', '', 'Shipping', 28000], ['', '', '', 'Total', 348800], ['FedEx Tracking', '7712 3456 7899']]), {grid: true});

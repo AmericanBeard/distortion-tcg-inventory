@@ -122,23 +122,27 @@ const GAMES = [
 const TYPES = ['Single', 'Slab', 'Booster box', 'Booster pack', 'Case', 'Elite Trainer Box', 'Tin', 'Starter deck', 'Collection box', 'Bundle', 'Supplies', 'Other'];
 const LANGS = ['English', 'Japanese', 'Chinese', 'Korean', 'Other'];
 const CONDS = ['NM', 'LP', 'MP', 'HP', 'DMG'];
+// Words that only turn up on Pokémon items, for titles that leave the game out.
+const POKE = /\bpok[eé] ?(pack|ball|center)|\betb\b|elite trainer|scarlet (&|and) violet|sword (&|and) shield|twilight masquerade|surging sparks|phantasmal flames|journey together|destined rivals|prismatic evolution|mega evolution|perfect order|chaos rising|ascended heroes|pitch black|black bolt|white flare|shrouded fable|stellar crown|temporal forces|paradox rift|paldea|obsidian flames|crown zenith|silver tempest|lost origin|black star promo|lumiose city|archazia|30th (anniversary|celebration)|celebrations: classic|\bmega \w+ (ex|x|y)\b/i;
 function categorize(text, hint = {}) {
   const t = nk(text), o = {};
-  for (const [g, re] of GAMES) if (re.test(t)) { o.game = g; break; }
-  const acc = /acrylic|sleeve|deck ?box|playmat|binder|toploader|top loader|display case|protector|スリーブ|プレイマット|デッキケース/i.test(t);
+  for (const [g, re] of GAMES) if (re.test(t)) { o.game = g; break; } if (!o.game && POKE.test(t)) o.game = 'Pokémon';
+  const acc = /acrylic|sleeve|deck ?box|playmat|binder|toploader|top loader|display case|protector|スリーブ|プレイマット|デッキケース/i.test(t.replace(/\([^)]*\)/g, ' ').replace(/\bsleeved\b|binder collection/gi, ' '));
+  const card = /\b(near mint|(lightly|moderately|heavily) played)\b/i.test(t) && !/\b(box|packs?|tin|deck|bundle|case)\b/i.test(t); // "… - Near Mint / Holofoil" is always one card
   const gr = t.match(/\b(PSA|BGS|CGC|SGC|TAG|ACE)\s*-?\s*(10|[1-9](?:\.5)?)\b/i);
   if (acc) o.type = 'Supplies';
   else if (gr) { o.type = 'Slab'; o.grader = gr[1].toUpperCase(); o.grade = gr[2]; const c = t.match(/(?:cert|#)\s*\.?:?\s*(\d{7,10})\b/i); if (c) o.cert = c[1]; }
+  else if (card) { o.type = 'Single'; const c = t.match(/#\s*([A-Z]{0,5}\d{1,3}[a-z]?(?:\/[A-Z]{0,5}\d{1,3})?)\b/i); if (c) o.num = c[1].toUpperCase(); }
   else if (/\b(case|carton|ctn)s?\b|カートン/i.test(t)) o.type = 'Case';
   else if (/elite trainer|\betb\b/i.test(t)) o.type = 'Elite Trainer Box';
   else if (/\btins?\b/i.test(t)) o.type = 'Tin';
-  else if (/starter|structure deck|trial deck|theme deck|commander deck|スタートデッキ|スターター|構築デッキ/i.test(t)) o.type = 'Starter deck';
+  else if (/starter|\bstart deck|advance deck|champion deck|deck set|structure deck|trial deck|theme deck|commander deck|スタートデッキ|スターター|構築デッキ/i.test(t)) o.type = 'Starter deck';
   else if (/bundle/i.test(t)) o.type = 'Bundle';
-  else if (/collection|premium|gift|スペシャルセット|プレミアム/i.test(t) && /\b(box|set|collection|bundle)\b|ボックス|セット/i.test(t) && !/booster/i.test(t)) o.type = 'Collection box';
+  else if (/\bupc\b|binder collection/i.test(t) || /collection|premium|gift|スペシャルセット|プレミアム/i.test(t) && /\b(box|set|collection|bundle)\b|ボックス|セット/i.test(t) && !/booster/i.test(t)) o.type = 'Collection box';
   else if (/\bbox(es)?\b|\bbx\b|\bbb\b|ボックス|display/i.test(t)) o.type = 'Booster box';
   else if (/\bpacks?\b|\bpk\b|パック/i.test(t)) o.type = 'Booster pack';
   const num = t.match(/\b([A-Z]{0,3}\d{1,3}\s*\/\s*[A-Z]{0,3}-?[A-Z]*\d{1,3})\b/i) || t.match(/\b((?:OP|EB|ST|PRB|GD|UE|BT)\d{2}-\d{3})\b/i);
-  if (num && !acc) { o.num = num[1].replace(/\s/g, '').toUpperCase(); if (!o.type) o.type = 'Single'; }
+  if (num && !acc && !o.num) { o.num = num[1].replace(/\s/g, '').toUpperCase(); if (!o.type) o.type = 'Single'; }
   if (/japanese|japan|\bjpn?\b|日本|[ぁ-んァ-ヶ]/i.test(t)) o.lang = 'Japanese';
   else if (/chinese|\bchn\b|简体|繁體|中文/i.test(t)) o.lang = 'Chinese';
   else if (/korean|\bkor\b|[가-힣]/i.test(t)) o.lang = 'Korean';
@@ -462,7 +466,7 @@ if (typeof Deno !== 'undefined') {
     return async (query, variables) => { for (let i = 0; ; i++) { const r = await fetch('https://' + shop + '/admin/api/' + API + '/graphql.json', {method: 'POST', headers: {'Content-Type': 'application/json', 'X-Shopify-Access-Token': access_token}, body: JSON.stringify({query, variables})}), j = await r.json().catch(() => ({})); const slow = r.status === 429 || j.errors?.[0]?.extensions?.code === 'THROTTLED'; if (slow && i < 6) { await sleep(1500 * (i + 1)); continue; } if (!r.ok || j.errors) throw new Error('Shopify: ' + (j.errors?.[0]?.message || j.errors || r.status)); return j.data; } };
   }
   Deno.serve(async req => {
-    if (req.method === 'OPTIONS') return new Response('ok', {headers: CORS}); if (req.method !== 'POST') return say({error: 'POST only', version: 3}, 405);
+    if (req.method === 'OPTIONS') return new Response('ok', {headers: CORS}); if (req.method !== 'POST') return say({error: 'POST only', version: 4}, 405);
     const {createClient} = await import('npm:@supabase/supabase-js@2'), sb = createClient(env('SUPABASE_URL'), secret(), {auth: {persistSession: false}}), ck = env('CRON_KEY');
     if (!(ck && req.headers.get('x-cron-key') === ck)) { const {data} = await sb.auth.getUser((req.headers.get('authorization') || '').replace(/^Bearer /i, '')), em = data?.user?.email?.toLowerCase(); const m = em && await sb.from('members').select('email').eq('email', em).maybeSingle(); if (!m?.data) return say({error: 'Sign in first'}, 401); }
     if ((await req.json().catch(() => ({})))?.check) { try { return say(await checkShop(await shopify())); } catch (e) { return say({error: String(e.message || e)}, 500); } }
