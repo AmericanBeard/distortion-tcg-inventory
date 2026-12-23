@@ -1,5 +1,5 @@
 // The Shopify sync against a pretend store. Run with: node --test
-const test = require('node:test'), A = require('node:assert'); global.Core = require('../core.js'); global.Parse = require('../parse.js'); const {runSync, checkShop} = require('../supabase/sync.src.js');
+const test = require('node:test'), A = require('node:assert'); global.Core = require('../core.js'); global.Parse = require('../parse.js'); const {runSync, pastSales, checkShop} = require('../supabase/sync.src.js');
 const M = a => ({shopMoney: {amount: String(a)}});
 function world() {
   const shop = {v: {}, orders: [], keys: new Set(), calls: [], saves: 0, failNext: null}, st = {id: 1}, L = {}, R = {products: {}, purchases: {}, sales: {}, adjusts: {}, supplies: {}, settings: {}}; let k = 100, t = 0;
@@ -14,7 +14,7 @@ function world() {
     if (op === 'DtCost') { Object.values(shop.v).find(y => y.item === v.id).cost = v.input.cost; return {inventoryItemUpdate: {userErrors: []}}; }
     if (op === 'DtCreate') { const id = ++k, i = v.input, x = addV(id, i.title, i.variants[0].sku, i.variants[0].price, null, {tags: i.tags}); x.status = i.status; return {productSet: {product: {id: 'p', variants: {nodes: [{id: x.id, inventoryItem: {id: x.item}}]}}, userErrors: []}}; } };
   const cp = x => JSON.parse(JSON.stringify(x)), db = {state: async () => ({...st}), setState: async s => Object.assign(st, s), links: async () => cp(Object.values(L)), linkAll: async a => { shop.saves++; if (shop.linkFail) { shop.linkFail = 0; throw new Error('timed out'); } for (const l of a) L[l.product_id] = cp(l); }, load: async () => cp(R), putAll: async a => { shop.saves++; for (const r of a) R[r.col][r.id] = cp(r.doc); }, remove: async (c, id) => { delete R[c][id]; }};
-  const now = () => new Date(Date.UTC(2026, 11, 1, 20, t++)); return {shop, R, L, addV, on: id => Core.compute(R).stock.get(id)?.on, run: () => runSync(gql, db, now), check: () => checkShop(gql, now)};
+  const now = () => new Date(Date.UTC(2026, 11, 1, 20, t++)); return {shop, R, L, addV, on: id => Core.compute(R).stock.get(id)?.on, run: () => runSync(gql, db, now), check: () => checkShop(gql, now), past: () => pastSales(gql, db, null, 8, now)};
 }
 const order = (id, vid, qty, price, o = {}) => ({id: 'gid://shopify/Order/' + id, name: '#' + id, createdAt: '2026-12-02T03:00:00Z', updatedAt: '2026-12-02T03:00:00Z', processedAt: '2026-12-02T03:00:00Z', sourceName: 'web', displayFinancialStatus: 'PAID', netPaymentSet: M(qty * price * 1.08), currentTotalPriceSet: M(qty * price * 1.08), currentTotalTaxSet: M(qty * price * .08), lineItems: {nodes: [{id: 'li' + id, name: 'x', currentQuantity: qty, variant: {id: 'gid://shopify/ProductVariant/' + vid}, discountedUnitPriceAfterAllDiscountsSet: M(price)}]}, refunds: [], transactions: [{kind: 'SALE', status: 'SUCCESS', gateway: 'shopify_payments', amountSet: M(qty * price * 1.08), fees: [{amount: {amount: '3'}}]}], ...o});
 
@@ -68,4 +68,11 @@ test('Shopify dates come in: cards wait since they were listed, sealed product s
 });
 test('a cost typed while a sync is running is kept', async () => {
   const w = world(); w.addV(1, 'Box', 'A1', 50, 5); await w.run(); w.shop.v[1].price = '60'; w.shop.during = op => { if (op === 'DtOrders') w.R.products['sv-1'] = {...w.R.products['sv-1'], cost: 33, bin: 'A7'}; }; await w.run(); w.shop.during = null; const p = w.R.products['sv-1']; A.deepEqual([p.price, p.cost, p.bin], [60, 33, 'A7']); await w.run(); A.equal(w.shop.v[1].cost, '33.00');
+});
+test('past sales count as sales but never touch stock', async () => {
+  const w = world(); w.addV(1, 'Japanese Pokemon 151 Booster Box', 'A1', 150, 10, {created: '2026-05-08T03:00:00Z', cost: 100}); w.addV(2, 'Quiet Booster Box', 'A2', 90, 4, {created: '2026-05-08T03:00:00Z'}); await w.run();
+  w.shop.orders = [order(5, 1, 2, 150, {createdAt: '2026-11-20T03:00:00Z', processedAt: '2026-11-20T03:00:00Z'})]; const g = await w.past(); A.deepEqual([g.saved, g.done], [1, true]); await w.past();
+  const c = Core.compute(w.R), s = c.sales.get('sh-5'); A.deepEqual([w.on('sv-1'), w.on('sv-2')], [10, 4]); A.equal(s.units, 2); A.equal(s.cogs, 200); A.equal(c.stock.get('sv-1').sold, 2);
+  A.equal(c.stock.get('sv-1').oldest, '2026-11-19'); A.equal(c.stock.get('sv-2').oldest, w.R.settings.history.from); // since it last sold; since records begin
+  const calls = w.shop.calls.length; await w.run(); A.equal(w.shop.calls.slice(calls).some(x => /Adjust|Cost|Create|Activate/.test(x)), false); A.equal(w.on('sv-1'), 10); A.equal(w.shop.v[1].q, 10);
 });

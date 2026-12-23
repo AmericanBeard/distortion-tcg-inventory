@@ -51,12 +51,12 @@ function compute(d) {
     if (a.kind === 'break') ev.push({k: 1, date: a.date, at: a.createdAt, a});
     else { const own = a.shopify && a.kind === 'opening' ? P[a.pid]?.cost : null, c = own != null && own !== '' ? own : a.cost; // stock copied from Shopify follows the cost on the item, so a wrong one can be corrected
       // One-of-a-kind cards have waited since they went on Shopify. Sealed product gets restocked, so its listing date says nothing about today's stock.
-      const p = P[a.pid], since = a.shopify && a.kind === 'opening' && (p?.type === 'Single' || p?.type === 'Slab') && p.listed && p.listed < a.date ? p.listed : a.date;
-      ev.push({k: a.kind === 'opening' ? 0 : 1.5, date: since, at: a.createdAt, pid: a.pid, q: n(a.qty), unit: c == null || c === '' ? null : n(c), adj: true}); }
+      const p = P[a.pid], card = p?.type === 'Single' || p?.type === 'Slab', first = a.shopify && a.kind === 'opening', since = first && card && p.listed && p.listed < a.date ? p.listed : a.date;
+      ev.push({k: a.kind === 'opening' ? 0 : 1.5, date: since, at: a.createdAt, pid: a.pid, q: n(a.qty), unit: c == null || c === '' ? null : n(c), adj: true, restock: first && !card}); }
   }
   for (const s of val('sales')) ev.push({k: 2, date: s.date, at: s.createdAt, s});
   const st = new Map(), sales = new Map(), firstCost = new Map();
-  const get = id => { let x = st.get(id); if (!x) st.set(id, x = {on: 0, order: 0, avg: null, layers: [], sold: 0}); return x; };
+  const get = id => { let x = st.get(id); if (!x) st.set(id, x = {on: 0, order: 0, avg: null, layers: [], sold: 0, last: null}); return x; };
   const byTime = (a, b) => String(a.date || '').localeCompare(String(b.date || '')) || a.k - b.k || String(a.at || '').localeCompare(String(b.at || ''));
   const orders = ev.filter(e => e.k === 'order'), evs = ev.filter(e => e.k !== 'order').sort(byTime);
   orders.forEach(e => get(e.pid).order += e.q);
@@ -66,9 +66,9 @@ function compute(d) {
   const costNow = id => { const x = get(id); return x.avg != null ? x.avg : fallback(id); };
   const take = (id, q) => { const x = get(id); x.on -= q; const out = []; let left = q;
     while (left > 0 && x.layers.length) { const y = x.layers[0], t = Math.min(left, y.q); out.push({date: y.date, q: t}); y.q -= t; left -= t; if (y.q <= 0) x.layers.shift(); } return out; };
-  const give = (id, q, unit, date) => { const x = get(id), have = Math.max(0, x.on), u = unit != null ? unit : costNow(id);
+  const give = (id, q, unit, date, restock) => { const x = get(id), have = Math.max(0, x.on), u = unit != null ? unit : costNow(id);
     if (u != null) x.avg = x.avg == null ? u : (have * x.avg + q * u) / (have + q);
-    const short = Math.max(0, -x.on); x.on += q; if (q - short > 0) x.layers.push({date, q: q - short}); };
+    const short = Math.max(0, -x.on); x.on += q; if (q - short > 0) x.layers.push({date, q: q - short, ...(restock ? {restock} : {})}); };
   for (const e of evs) {
     if (e.a) { const c = costNow(e.a.from), q = n(e.a.qty), out = n(e.a.toQty); take(e.a.from, q); if (out) give(e.a.to, out, c == null ? null : c * q / out, e.date); }
     else if (e.s) {
@@ -77,13 +77,16 @@ function compute(d) {
       let cogs = 0, unknown = false, days = 0, dq = 0;
       const lines = ls.map((l, i) => { const q = n(l.qty), c = l.pid ? costNow(l.pid) : null; if (c == null && q > 0) unknown = true;
         const cost = r2((c || 0) * q), got = W ? rec * w[i] / W : qs ? rec * q / qs : 0; cogs += cost;
-        if (l.pid && q) { get(l.pid).sold += q; for (const y of take(l.pid, q)) { const a = new Date(y.date), b = new Date(s.date), k = Math.round((b - a) / 864e5); if (k >= 0) { days += k * y.q; dq += y.q; } } }
+        if (l.pid && q) { const x = get(l.pid); x.sold += q; if (!x.last || s.date > x.last) x.last = s.date; } if (l.pid && q && !s.past) { for (const y of take(l.pid, q)) { const a = new Date(y.date), b = new Date(s.date), k = Math.round((b - a) / 864e5); if (k >= 0) { days += k * y.q; dq += y.q; } } }
         return {cost, received: got, profit: got - cost}; });
       sales.set(s.id, {received: rec, cogs: r2(cogs), profit: r2(rec - cogs), units: qs, unknown, lines, days, dq});
     }
-    else if (e.q >= 0) give(e.pid, e.q, e.unit, e.date);
+    else if (e.q >= 0) give(e.pid, e.q, e.unit, e.date, e.restock);
     else take(e.pid, -e.q);
   }
+  // Starting stock that gets restocked has no arrival date. Use the days since it last sold or was listed, going back no further than the sales we have.
+  const from = d.settings?.history?.from;
+  if (from) for (const [id, x] of st) for (const y of x.layers) if (y.restock && P[id]?.listed) y.date = [P[id].listed, x.last, from].filter(Boolean).sort().pop();
   for (const [id, x] of st) { if (x.avg == null) x.avg = fallback(id); x.value = Math.max(0, x.on) * (x.avg || 0); x.oldest = x.layers[0]?.date || null; }
   return {stock: st, sales};
 }

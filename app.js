@@ -58,7 +58,7 @@ function renderHero() {
   $('#sub').textContent = !m.orders ? 'No sales ' + NAMES[period][0] + ' yet.' : 'You received ' + money(m.rev) + ' from ' + many(m.orders, 'sale') + '. Profit is that minus what the cards and product cost you and ' + money(m.sup) + ' of supplies and fees.';
   $('#kpis').innerHTML = [['Money received', money0(m.rev), chg(m.rev, pm.rev)], ['Units sold', m.units.toLocaleString('en-US'), chg(m.units, pm.units)], ['Profit margin', m.margin == null ? '—' : (m.margin * 100).toFixed(0) + '%', ''], ['Avg days to sell', m.avg == null ? '—' : Math.round(m.avg), chg(m.avg, pm.avg, true)], ['Spent on inventory', money0(m.bought), ''], ['Store credit owed', owed < 0 ? '—' : money0(owed), owed < 0 ? '<i class="mute">More used than given here</i>' : '']]
     .map(x => '<div class="kpi"><span class="mute">' + x[0] + '</span><b class="num">' + x[1] + '</b>' + x[2] + '</div>').join('');
-  $('#chartcap').textContent = NAMES[period][0]; drawPnl(m); renderMarkets(within(s, e));
+  $('#chartcap').textContent = NAMES[period][0]; drawPnl(m); renderMarkets(within(s, e)); renderSellers(s, e);
 }
 function drawPnl(m) {
   const steps = [['Money received', m.rev, 'rev', many(m.orders, 'sale')], ['Cost of what sold', -m.cogs, 'out', 'With freight and duty included'], ['Supplies and fees', -m.sup, 'out', 'Mailers, sleeves, subscriptions']];
@@ -79,6 +79,21 @@ function renderMarkets(inR) {
   $('#mktcap').textContent = by.size ? 'Profit here is before supplies.' + (ps.length ? ' Paid with: ' + ps.join(', ') + '.' : '') : 'No sales ' + NAMES[period][0] + ' yet.'; $('#mkts').innerHTML = top(by).map(mcard).join('');
   $('#gamecap').textContent = gm.size ? 'Profit by game, best first.' : 'No sales ' + NAMES[period][0] + ' yet.'; $('#gamelist').innerHTML = top(gm).map(mcard).join('');
 }
+// Best and slowest sellers for the chosen period. Slowest: still on the shelf, listed before the period began, fewest sold, most money sitting there.
+let topBy = ls('topby') || 'units';
+function renderSellers(s, e) {
+  const box = $('#sellers'); box.hidden = !vals('sales').length; if (box.hidden) return;
+  const inR = within(s, e), m = new Map(), hist = V.settings.history?.from;
+  for (const x of vals('sales')) { if (!inR(x.date)) continue; const r = R.sales.get(x.id); (x.lines || []).forEach((l, i) => { if (!V.products[l.pid]) return; const y = m.get(l.pid) || {k: 0, rev: 0, p: 0}; y.k += n(l.qty); y.rev += r.lines[i].received; y.p += r.lines[i].profit; m.set(l.pid, y); }); }
+  const back = ymd(new Date(Math.min(s, addP(today(), 'day', -30))));
+  const row = (p, k, big, small) => '<li><b class="rk num">' + (k + 1) + '</b><button type="button" class="slk" data-edit="' + esc(p.id) + '">' + esc(p.title) + '<small>' + small + '</small></button><b class="num">' + big + '</b></li>';
+  const top = [...m].filter(x => x[1].k > 0).sort((a, b) => topBy === 'units' ? b[1].k - a[1].k || b[1].rev - a[1].rev : b[1].rev - a[1].rev).slice(0, 5);
+  $('#topList').innerHTML = top.map(([id, y], k) => row(V.products[id], k, topBy === 'units' ? y.k.toLocaleString('en-US') + ' sold' : money0(y.rev), (topBy === 'units' ? money0(y.rev) + ' received' : y.k.toLocaleString('en-US') + ' sold') + (costOf(V.products[id]) == null ? ', needs a cost' : ', ' + money0(y.p) + ' profit') + ' · ' + stockOf(id).on.toLocaleString('en-US') + ' left')).join('') || '<li class="mute">No sales ' + NAMES[period][0] + ' yet.</li>';
+  const low = vals('products').filter(p => stockOf(p.id).on > 0 && n(p.price) > 0 && (p.listed || String(p.createdAt).slice(0, 10)) < back).sort((a, b) => (m.get(a.id)?.k || 0) - (m.get(b.id)?.k || 0) || shelfValue(b) - shelfValue(a)).slice(0, 5);
+  $('#lowList').innerHTML = low.map((p, k) => row(p, k, money0(shelfValue(p)), (m.get(p.id)?.k || 0) + ' sold · ' + stockOf(p.id).on.toLocaleString('en-US') + ' in stock' + (stockOf(p.id).last ? ' · last sold ' + esc(short(stockOf(p.id).last)) : hist ? ' · none sold since ' + esc(short(hist)) : ''))).join('') || '<li class="mute">Nothing listed long enough to judge yet.</li>';
+  $$('#topBy button').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === topBy)); $('#sellcap').textContent = hist && ymd(s) < hist ? 'Sales before ' + short(hist) + ' aren\u2019t in the app.' : '';
+}
+$('#topBy').onclick = e => { const t = e.target.closest('button')?.dataset.t; if (t) { topBy = t; ls('topby', t); renderHero(); } };
 const ageOf = p => { const o = stockOf(p.id).oldest; return o ? Math.max(0, ddiff(parseD(o), today())) : 0; };
 function renderHealth() {
   const st = vals('products').filter(p => stockOf(p.id).on > 0), T = S().stale, units = sum(st, p => stockOf(p.id).on), cap = sum(st, p => stockOf(p.id).value), gap = st.filter(p => costOf(p) == null).length, val = sum(st, p => stockOf(p.id).on * n(p.price));
@@ -123,7 +138,7 @@ function renderTable() {
       + '<td class="ttl">' + (p.photos?.length ? '<img class="tthumb" data-thumb="' + esc(p.photos[0]) + '" data-view="' + esc(p.id) + '" alt="">' : p.img ? '<img class="tthumb" src="' + esc(p.img) + '" alt="" loading="lazy">' : '') + esc(p.title) + pillsOf(p) + (isLow(p) ? ' <span class="pill g x">Low</span>' : '') + '<small>' + esc(subOf(p)) + '</small></td>'
       + '<td class="r num"><b class="' + (x.on < 0 ? 'neg' : '') + '">' + x.on + '</b>' + (x.order ? '<small class="mute">+' + x.order + ' coming</small>' : '') + (shopOff(p) ? '<small class="owe">Shopify has ' + p.shop.qty + '</small>' : '') + '</td>'
       + '<td class="r num" data-l="Cost">' + (c == null ? '<span class="pill warn">Needs cost</span>' : money(c) + (p.costEst ? '<small class="mute">Estimated</small>' : '')) + '</td><td class="r num" data-l="Price">' + (pr ? money(pr) : '<span class="mute">—</span>') + '</td><td class="r num">' + (mg == null ? '' : '<span class="' + (mg >= 0 ? 'pos' : 'neg') + '">' + Math.round(mg) + '%</span>') + '</td>'
-      + '<td>' + (x.on > 0 ? '<span class="pill ' + (a >= T ? 'x' : a >= T * .66 ? 'o' : '') + '">' + many(a, 'day') + '</span>' : '') + (p.listed ? '<small class="mute listed">Listed ' + esc(short(p.listed)) + '</small>' : '') + '</td><td><div class="racts">' + (x.on > 0 ? '<button class="btn sm" type="button" data-sell="' + esc(p.id) + '">Sell</button>' : '') + '<button class="btn sm ghost" type="button" data-edit="' + esc(p.id) + '">Edit</button></div></td></tr>'; }).join('');
+      + '<td>' + (x.on > 0 ? '<span class="pill ' + (a >= T ? 'x' : a >= T * .66 ? 'o' : '') + '">' + many(a, 'day') + '</span>' : '') + (p.listed ? '<small class="mute listed">Listed ' + esc(short(p.listed)) + '</small>' : '') + (x.last ? '<small class="mute listed">Last sold ' + esc(short(x.last)) + '</small>' : '') + '</td><td><div class="racts">' + (x.on > 0 ? '<button class="btn sm" type="button" data-sell="' + esc(p.id) + '">Sell</button>' : '') + '<button class="btn sm ghost" type="button" data-edit="' + esc(p.id) + '">Edit</button></div></td></tr>'; }).join('');
   fillThumbs($('#tbody')); $('#more').innerHTML = list.length > limit ? '<button class="btn" type="button" data-more="inv">Show ' + Math.min(PAGE, list.length - limit) + ' more</button>' : '';
 }
 async function setLoc(el, next) { const p = D.products[el.dataset.setloc], v = binOf(el.value); if (!p || !v) return; const k = $$('.setloc').indexOf(el); const undo = await commit([['products', p.id, {...p, bin: v}]]); if (next) $$('.setloc')[k]?.focus(); toast(p.title + ' is in ' + v, undo); }
@@ -290,7 +305,7 @@ document.addEventListener('click', e => {
 });
 $('#fGame').onchange = e => { fGame = e.target.value; limit = PAGE; renderTable(); }; $('#fType').onchange = e => { fType = e.target.value; limit = PAGE; renderTable(); }; $('#fSort').onchange = e => { fSort = e.target.value; limit = PAGE; renderTable(); };
 $('#demoBtn').onclick = () => { showSample = !showSample; ls('sample', showSample ? '1' : '0'); apply(); };
-const DASH = [['kpis', 'Sales numbers', true], ['pnl', 'Profit and loss', true], ['costs', 'Items that need a cost', true], ['markets', 'Where you sell', true], ['games', 'What sells', true], ['stats', 'Inventory totals', true], ['aging', 'How long stock has been waiting', true], ['stale', 'Stale items', true], ['supplies', 'Supplies and fees', true]];
+const DASH = [['kpis', 'Sales numbers', true], ['pnl', 'Profit and loss', true], ['costs', 'Items that need a cost', true], ['markets', 'Where you sell', true], ['games', 'What sells', true], ['sellers', 'Best and slowest sellers', true], ['stats', 'Inventory totals', true], ['aging', 'How long stock has been waiting', true], ['stale', 'Stale items', true], ['supplies', 'Supplies and fees', true]];
 const prefs = () => { try { return JSON.parse(ls('dash')) || {}; } catch (e) { return {}; } }, applyDash = () => { const p = prefs(); DASH.forEach(([k, , on]) => document.body.classList.toggle('no-' + k, !(p[k] ?? on))); }; applyDash();
 $('#dashBtn').onclick = () => { const p = prefs(); $('#dashOpts').innerHTML = DASH.map(([k, l, on]) => '<label class="toggle"><input type="checkbox" data-k="' + k + '"' + (p[k] ?? on ? ' checked' : '') + '> ' + l + '</label>').join(''); $('#dashDlg').showModal(); }; $('#dashOpts').onchange = e => { ls('dash', JSON.stringify({...prefs(), [e.target.dataset.k]: e.target.checked})); applyDash(); };
 
