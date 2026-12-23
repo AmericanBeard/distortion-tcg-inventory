@@ -64,11 +64,10 @@ Download a backup first. For the first run, use a quiet hour and compare a few i
    | `SHOPIFY_SHOP` | The part before `.myshopify.com` |
    | `SHOPIFY_CLIENT_ID` | From the Shopify app |
    | `SHOPIFY_CLIENT_SECRET` | From the Shopify app |
-   | `CRON_KEY` | A long random password you make up |
 
-4. In the function's settings, turn off JWT verification (the wording may differ). The function does its own check: it only answers signed-in team members or the timer's `CRON_KEY`.
+4. In the function's settings, turn off JWT verification (the wording may differ). The function does its own check: it only answers signed-in team members or the timer, which has its own private key.
 5. In the app, choose **Sync now** on the Shopify card. The first run brings in the catalog.
-6. When that looks right, open `supabase/schedule.sql`, paste it into the SQL Editor, replace the two values in capitals there, and run it **once**. Shopify then syncs every 10 minutes.
+6. When that looks right, open `supabase/schedule.sql`, paste it into the SQL Editor and run it. It makes its own private key, and Shopify then syncs every 10 minutes.
 
 If **Sync now** works but nothing happens by itself, step 4 is the likely cause.
 
