@@ -1,5 +1,5 @@
 // Lets the app open without internet. Bump VERSION whenever an app file changes, so installed copies update.
-const VERSION = 'v9', CACHE = 'distortion-tcg-' + VERSION;
+const VERSION = 'v10', CACHE = 'distortion-tcg-' + VERSION;
 const FILES = ['./', 'index.html', 'styles.css', 'config.js', 'barcode.js', 'core.js', 'parse.js', 'store.js', 'app.js', 'invoice.js', 'counter.js', 'costs.js', 'market.js', 'prices.js', 'boot.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'vendor/supabase.js', 'vendor/xlsx.min.js', 'vendor/pdf.min.mjs', 'vendor/pdf.worker.min.mjs'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, {cache: 'reload'})))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('distortion-tcg-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
