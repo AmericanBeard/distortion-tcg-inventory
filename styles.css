@@ -140,7 +140,7 @@ header.top .wrap{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center;pa
 #dashBtn{display:inline-flex;align-items:center;gap:6px}
 .herotop{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
 .dashopts{display:grid;gap:10px}
-body.no-kpis #kpis,body.no-pnl .chartbox,body.no-markets #markets,body.no-games #games,body.no-stats #stats,body.no-aging .health>div:first-child,body.no-stale .health>div:last-child,body.no-supplies #supplies{display:none}
+body.no-kpis #kpis,body.no-pnl #pnlBox,body.no-markets #markets,body.no-games #games,body.no-stats #stats,body.no-aging .health>div:first-child,body.no-stale .health>div:last-child,body.no-supplies #supplies{display:none}
 body.no-aging .health,body.no-stale .health{grid-template-columns:minmax(0,1fr)}
 body.no-stats.no-aging.no-stale #health{display:none}
 body.no-pnl .herogrid{grid-template-columns:minmax(0,1fr)}
@@ -466,3 +466,23 @@ dialog.xwide{width:min(1100px,calc(100vw - 24px))}
 @media(max-width:600px){.brand span{font-size:16px}#tbl td[data-l]::before,#stbl td[data-l]::before,#ptbl td[data-l]::before{content:attr(data-l) " ";color:var(--mute);font-weight:400}}
 @media(min-width:601px) and (max-width:1320px){.scanbox .cambtn span{display:none}.scanbox input{padding-right:54px}}
 @media(max-width:600px){.views a{flex:1 1 auto;padding-inline:4px;justify-content:center;font-size:14px}.views a .cnt,.views a b,.views a span{margin-left:4px;padding-inline:6px}}
+
+/* add costs */
+.herocol{display:grid;gap:14px;align-content:start}
+body.no-costs #costCard{display:none}
+.costcard h3{font-size:18px}.costcard p{font-size:15px;margin-top:4px}
+.cctop{display:flex;justify-content:space-between;align-items:center;gap:14px}.cctop .btn{flex:none}
+.costcard .bar,.csum .bar{position:relative;margin:12px 0 6px}.bar u{position:absolute;top:0;bottom:0;width:2px;background:var(--ink);opacity:.45}
+.cfilt{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px}
+.cbulk{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;min-height:48px;position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding-block:6px}
+#coBulk{display:flex;flex-wrap:wrap;gap:8px;align-items:center}#coBulk #co_amt{width:88px}#coBulk select{width:auto}
+#costDlg .toggle{margin:0}
+.crow{display:grid;grid-template-columns:24px minmax(0,1fr) 190px 210px;gap:14px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.csel{width:20px;height:20px;margin:0}
+.cval small{display:block;font-size:13px}
+.cdol{position:relative;display:block}.cdol::before{content:"$";position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--mute)}
+.cin{width:100%;padding-left:26px!important}
+.cnote{display:block;min-height:20px;font-size:13px;margin-top:3px}
+@media(max-width:700px){.cfilt{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.cfilt input{grid-column:1/-1}.crow{grid-template-columns:24px minmax(0,1fr) minmax(0,1fr);gap:8px 12px}.crow .ttl{grid-column:2/-1}.cval{grid-column:2}.ccost{grid-column:3}.cctop{flex-wrap:wrap}}
+#toast button{flex:none}
+@media(max-width:600px){#toast{width:max-content;max-width:calc(100vw - 32px)}}
