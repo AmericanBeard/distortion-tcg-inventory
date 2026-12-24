@@ -89,6 +89,12 @@
   <div class="wrap"><h2 id="mh">Where you sell</h2><p class="mute" id="mktcap" style="font-size:15px;margin-top:4px"></p><div class="mkts" id="mkts"></div></div>
 </section>
 
+<section class="band" id="coupons" data-page="dash" aria-labelledby="tth" hidden>
+  <div class="wrap"><div class="dh"><h2 id="tth">TikTok coupons</h2><button class="btn sm" type="button" id="ttPick">Add a newer TikTok file</button><input type="file" id="pickTt" accept=".csv" hidden></div>
+    <p class="mute" id="ttcap" style="font-size:15px;margin-top:4px"></p><div class="pnl" id="ttrows" style="margin-top:20px"></div>
+    <p class="mute" id="ttnote" style="font-size:14px;margin-top:16px">TikTok’s own fees aren’t taken out here, so this isn’t your final payout yet. Totals can differ a little from the Shopify numbers above.</p></div>
+</section>
+
 <section class="band" id="games" data-page="dash" aria-labelledby="gh">
   <div class="wrap"><h2 id="gh">What sells</h2><p class="mute" id="gamecap" style="font-size:15px;margin-top:4px"></p><div class="mkts" id="gamelist"></div>
     <div class="sellers" id="sellers" hidden>
@@ -341,7 +347,7 @@
   <ul class="hist" id="sl_lines"></ul>
   <div class="g2"><label>Date<input id="sl_date" type="date" required></label><label>Where it sold<select id="sl_chan"></select></label></div>
   <label>You received after fees<input id="sl_got" type="number" step="0.01" inputmode="decimal"></label>
-  <p class="mute" id="sl_note" style="font-size:14px"></p>
+  <p class="mute" id="sl_note" style="font-size:14px"></p><p class="mute" id="sl_tt" style="font-size:14px" hidden></p>
   <div class="dfoot"><div><button class="btn danger ghost" type="button" id="delSale">Delete</button></div><div><button class="btn" type="button" data-close>Cancel</button><button class="btn pri" type="submit" id="sl_save">Save</button></div></div>
 </form></dialog>
 
@@ -419,6 +425,6 @@
 <div id="toast" role="status"><span id="toastMsg"></span><button type="button" id="toastBtn" hidden>Undo</button></div>
 <div id="print" aria-hidden="true"></div>
 
-<script src="config.js"></script><script src="barcode.js"></script><script src="core.js"></script><script src="parse.js"></script><script src="market.js"></script><script src="store.js"></script><script src="app.js"></script><script src="invoice.js"></script><script src="counter.js"></script><script src="costs.js"></script><script src="prices.js"></script><script src="boot.js"></script>
+<script src="config.js"></script><script src="barcode.js"></script><script src="core.js"></script><script src="parse.js"></script><script src="tiktok.js"></script><script src="market.js"></script><script src="store.js"></script><script src="app.js"></script><script src="invoice.js"></script><script src="counter.js"></script><script src="costs.js"></script><script src="prices.js"></script><script src="coupons.js"></script><script src="boot.js"></script>
 </body>
 </html>

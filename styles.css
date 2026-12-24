@@ -489,7 +489,7 @@ body.no-costs #costCard{display:none}
 .listed{display:block;font-size:13px;white-space:nowrap;margin-top:2px}
 
 /* best and slowest sellers */
-body.no-sellers #sellers{display:none}
+body.no-sellers #sellers,body.no-coupons #coupons{display:none}
 .sellers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 36px;margin-top:32px}.sellers>p{grid-column:1/-1}
 .sellers .dh{min-height:44px}.slist{list-style:none;margin:8px 0 0;padding:0}
 .slist li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}.slist li.mute{display:block}

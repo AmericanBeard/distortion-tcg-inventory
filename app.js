@@ -60,7 +60,7 @@ function renderHero() {
   $('#sub').textContent = !m.orders ? 'No sales ' + NAMES[period][0] + ' yet.' : m.murky ? 'From ' + many(m.orders, 'sale') + '. Too many of the items sold have no cost yet to show your profit.' : 'You received ' + money(m.rev) + ' from ' + many(m.orders, 'sale') + '. Profit is that minus what the cards and product cost you and ' + money(m.sup) + ' of supplies and fees.';
   $('#kpis').innerHTML = [['Money received', money0(m.rev), chg(m.rev, pm.rev)], ['Units sold', m.units.toLocaleString('en-US'), chg(m.units, pm.units)], ['Profit margin', m.margin == null || m.murky ? '—' : (m.margin * 100).toFixed(0) + '%', ''], ['Avg days to sell', m.avg == null ? '—' : Math.round(m.avg), chg(m.avg, pm.avg, true)], ['Spent on inventory', money0(m.bought), ''], ['Store credit owed', owed < 0 ? '—' : money0(owed), owed < 0 ? '<i class="mute">More used than given here</i>' : '']]
     .map(x => '<div class="kpi"><span class="mute">' + x[0] + '</span><b class="num">' + x[1] + '</b>' + x[2] + '</div>').join('');
-  $('#chartcap').textContent = NAMES[period][0]; drawPnl(m); renderMarkets(within(s, e)); renderSellers(s, e);
+  $('#chartcap').textContent = NAMES[period][0]; drawPnl(m); renderMarkets(within(s, e)); renderSellers(s, e); renderCoupons(s, e);
 }
 function drawPnl(m) {
   const steps = [['Money received', m.rev, 'rev', many(m.orders, 'sale')], ['Cost of what sold', -m.cogs, 'out', 'Includes shipping and import taxes'], ['Supplies and fees', -m.sup, 'out', 'Mailers, sleeves, subscriptions']];
@@ -310,7 +310,7 @@ document.addEventListener('click', e => {
 });
 $('#fGame').onchange = e => { fGame = e.target.value; limit = PAGE; renderTable(); }; $('#fType').onchange = e => { fType = e.target.value; limit = PAGE; renderTable(); }; $('#fSort').onchange = e => { fSort = e.target.value; limit = PAGE; renderTable(); };
 $('#demoBtn').onclick = () => { showSample = !showSample; ls('sample', showSample ? '1' : '0'); apply(); };
-const DASH = [['kpis', 'Sales numbers', true], ['pnl', 'Profit and loss', true], ['costs', 'Items that need a cost', true], ['prices', 'Price check', true], ['markets', 'Where you sell', true], ['games', 'What sells', true], ['sellers', 'Best and slowest sellers', true], ['stats', 'Inventory totals', true], ['aging', 'How long stock has been waiting', true], ['stale', 'Stale items', true], ['supplies', 'Supplies and fees', true]];
+const DASH = [['kpis', 'Sales numbers', true], ['pnl', 'Profit and loss', true], ['costs', 'Items that need a cost', true], ['prices', 'Price check', true], ['markets', 'Where you sell', true], ['coupons', 'TikTok coupons', true], ['games', 'What sells', true], ['sellers', 'Best and slowest sellers', true], ['stats', 'Inventory totals', true], ['aging', 'How long stock has been waiting', true], ['stale', 'Stale items', true], ['supplies', 'Supplies and fees', true]];
 const prefs = () => { try { return JSON.parse(ls('dash')) || {}; } catch (e) { return {}; } }, applyDash = () => { const p = prefs(); DASH.forEach(([k, , on]) => document.body.classList.toggle('no-' + k, !(p[k] ?? on))); }; applyDash();
 $('#dashBtn').onclick = () => { const p = prefs(); $('#dashOpts').innerHTML = DASH.map(([k, l, on]) => '<label class="toggle"><input type="checkbox" data-k="' + k + '"' + (p[k] ?? on ? ' checked' : '') + '> ' + l + '</label>').join(''); $('#dashDlg').showModal(); }; $('#dashOpts').onchange = e => { ls('dash', JSON.stringify({...prefs(), [e.target.dataset.k]: e.target.checked})); applyDash(); };
 

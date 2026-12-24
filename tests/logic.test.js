@@ -80,3 +80,11 @@ test('currency is never silently guessed', () => {
   const j = P.extract(P.gridRows([['品名', '数量', '単価', '金額'], ['OP-10 BOX', 12, 5300, 63600]]), {grid: true}); A.equal(j.currency, 'JPY'); A.equal(j.currencyFound, false);
   const u = P.extract(P.gridRows([['Item', 'Qty', 'Price'], ['OP-10 box', 12, 53]]), {grid: true}); A.equal(u.currency, 'USD'); A.equal(u.currencyFound, false);
 });
+test('TikTok order file: coupons by day add up, cancelled orders and repeated lines are handled', () => {
+  const T = require('../tiktok.js'), h = 'Order ID,Order Status,Product Name,SKU Subtotal Before Discount,SKU Platform Discount,SKU Seller Discount,SKU Subtotal After Discount,Payment platform discount,Taxes,Order Amount,Order Refund Amount,Created Time\r\n', note = 'Platform unique order ID.,,,,,,,,,,,\r\n';
+  const d = T.read('\ufeff' + h + note + '1,Completed,"Box, ""big""\n two",50.00,5.00,3.00,42.00,1.00,4.00,50.00,0,03/02/2026 9:00:00 AM\t\r\n1,Completed,B,10.00,0,0,10.00,1.00,4.00,60.00,0,03/02/2026 9:00:00 AM\r\n2,Canceled,B,99,0,0,99,0,0,99,0,03/02/2026 9:00:00 AM\r\n3,Shipped,B,20,0,0,20,0,2,22,22,03/03/2026 9:00:00 AM');
+  A.deepEqual(Object.keys(d), ['2026-03-02', '2026-03-03']); const t = T.total(d, '2026-03-01', '2026-04-01');
+  A.equal(t.orders, 2); A.equal(t.used, 1); near(t.list, 80); near(t.ours, 3); near(t.theirs, 6); near(t.paid, 56); near(t.refund, 20); near(t.list - t.ours - t.theirs + t.ship - t.refund, t.paid);
+  A.equal(T.total(d, '2026-03-03', '2026-03-04').orders, 1); A.throws(() => T.read('a,b\n1,2'), /order file/);
+  A.deepEqual(T.merge({x: [10], y: [5]}, {x: [3], y: [6], z: [1]}), {x: [10], y: [6], z: [1]});
+});
