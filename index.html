@@ -99,9 +99,16 @@
   <div class="wrap"><h2 id="gh">What sells</h2><p class="mute" id="gamecap" style="font-size:15px;margin-top:4px"></p><div class="mkts" id="gamelist"></div>
     <div class="sellers" id="sellers" hidden>
       <div><div class="dh"><h3>Top 5 sellers</h3><div class="seg" role="group" aria-label="Rank by" id="topBy"><button type="button" data-t="units">Units</button><button type="button" data-t="money">Money</button></div></div><ol class="slist" id="topList"></ol></div>
-      <div><div class="dh"><h3>Bottom 5</h3><span class="mute" style="font-size:14px">Fewest sold, most money on the shelf</span></div><ol class="slist" id="lowList"></ol></div>
+      <div><div class="dh"><h3>Bottom 5</h3><span class="mute" style="font-size:14px">Boxes, packs and bundles selling the least</span></div><ol class="slist" id="lowList"></ol><button class="btn sm ghost" type="button" id="lowMore" hidden></button></div>
       <p class="mute" id="sellcap" style="font-size:14px"></p>
     </div></div>
+</section>
+
+<section class="band panelband" id="acrylics" data-page="dash" aria-labelledby="ach" hidden>
+  <div class="wrap"><h2 id="ach">Acrylics</h2><p class="mute" style="font-size:15px;margin-top:4px">What’s moving and what isn’t, based on the last 90 days. Best sellers first.</p>
+    <div class="stats" id="acstats"></div><div class="seg" role="group" aria-label="Show" id="acfilter" style="margin-top:20px"></div>
+    <div class="tablewrap"><table class="stack" id="actbl"><thead><tr><th>Item</th><th></th><th class="r">Sold in 30 days</th><th class="r">Sold in 90 days</th><th class="r">In stock</th><th class="r">Stock lasts</th></tr></thead><tbody id="acbody"></tbody></table></div>
+    <p class="mute" id="acnote" style="font-size:14px;margin-top:12px"></p></div>
 </section>
 
 <section class="band" id="health" data-page="dash" aria-labelledby="hh">
@@ -425,6 +432,6 @@
 <div id="toast" role="status"><span id="toastMsg"></span><button type="button" id="toastBtn" hidden>Undo</button></div>
 <div id="print" aria-hidden="true"></div>
 
-<script src="config.js"></script><script src="barcode.js"></script><script src="core.js"></script><script src="parse.js"></script><script src="tiktok.js"></script><script src="market.js"></script><script src="store.js"></script><script src="app.js"></script><script src="invoice.js"></script><script src="counter.js"></script><script src="costs.js"></script><script src="prices.js"></script><script src="coupons.js"></script><script src="boot.js"></script>
+<script src="config.js"></script><script src="barcode.js"></script><script src="core.js"></script><script src="parse.js"></script><script src="tiktok.js"></script><script src="market.js"></script><script src="store.js"></script><script src="app.js"></script><script src="invoice.js"></script><script src="counter.js"></script><script src="costs.js"></script><script src="prices.js"></script><script src="coupons.js"></script><script src="acrylics.js"></script><script src="boot.js"></script>
 </body>
 </html>

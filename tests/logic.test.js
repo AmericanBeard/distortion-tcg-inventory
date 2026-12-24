@@ -88,3 +88,9 @@ test('TikTok order file: coupons by day add up, cancelled orders and repeated li
   A.equal(T.total(d, '2026-03-03', '2026-03-04').orders, 1); A.throws(() => T.read('a,b\n1,2'), /order file/);
   A.deepEqual(T.merge({x: [10], y: [5]}, {x: [3], y: [6], z: [1]}), {x: [10], y: [6], z: [1]});
 });
+test('bottom sellers leave out cards and accessories; acrylics are judged on 90 days', () => {
+  const K = require('../acrylics.js'), t = (type, title = 'x') => K.isSealed({type, title});
+  A.deepEqual(['Single', 'Slab', 'Supplies', 'Booster box', 'Booster pack', 'Bundle'].map(x => t(x)), [false, false, false, true, true, true]); A.equal(t(undefined, 'Promo Pikachu Single'), false); A.equal(t(undefined, 'Trainers Tool Kit'), true);
+  A.equal(K.isAcrylic({type: 'Supplies', title: 'PSA Acrylic Slab Case'}), true); A.equal(K.isAcrylic({type: 'Supplies', title: 'Playmat'}), false);
+  A.deepEqual([[60, 60], [200, 60], [20, 0], [0, 9], [0, 0]].map(x => K.paceOf(...x, 200).k), ['moving', 'slow', 'none', 'out', 'gone']); A.equal(K.paceOf(20, 0, 5).k, 'fresh'); near(K.paceOf(60, 60).months, 3);
+});
